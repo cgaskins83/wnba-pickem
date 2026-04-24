@@ -15,11 +15,11 @@ services:
   # ── PostgreSQL ──────────────────────────────────────────────
   # starter plan = persistent storage, daily automated backups, no expiry.
   # DO NOT downgrade to free — it hard-deletes the DB after 90 days.
+  # Note: databaseName and user are set in the Render dashboard after first deploy,
+  # not in the blueprint spec (Render doesn't support those fields in render.yaml).
   - type: pserv
     name: wnba-pickem-db
     plan: starter
-    databaseName: wnba_pickem
-    user: wnba_user
 
   # ── Backend (Node/Express) ──────────────────────────────────
   - type: web
