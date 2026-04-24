@@ -24,6 +24,14 @@ async def lifespan(app: FastAPI):
     # Ensure schema is up-to-date on every deploy
     create_tables()
 
+    # Sync teams from ESPN on every startup — fixes seed ESPN IDs,
+    # picks up expansion teams, runs fast (single HTTP call)
+    try:
+        from etl.espn_client import sync_teams_from_espn
+        sync_teams_from_espn()
+    except Exception as e:
+        logger.warning(f"Team sync on startup failed (non-fatal): {e}")
+
     # Start background scheduler (ETL crons)
     from etl.scheduler import start_scheduler
     sched = start_scheduler()

@@ -58,6 +58,25 @@ def update_settings(body: SettingsUpdate):
     return get_settings()
 
 
+@router.post("/admin/sync-teams")
+def sync_teams():
+    """Pull current WNBA team list from ESPN and upsert. Fixes wrong seed IDs."""
+    from etl.espn_client import sync_teams_from_espn
+    count = sync_teams_from_espn()
+    return {"teams_upserted": count}
+
+
+@router.post("/admin/sync-rosters")
+def sync_rosters():
+    """
+    Pull current rosters from ESPN for all teams.
+    Marks players no longer on any roster as INACTIVE.
+    """
+    from etl.espn_client import sync_rosters_from_espn
+    result = sync_rosters_from_espn()
+    return result
+
+
 @router.get("/status")
 def system_status():
     with get_conn() as conn:

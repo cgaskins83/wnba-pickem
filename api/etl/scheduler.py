@@ -51,6 +51,15 @@ def odds_ingest():
         logger.warning(f"Odds ingest skipped: {e}")
 
 
+def weekly_roster_sync():
+    """Sync team rosters from ESPN — picks up trades, signings, cuts."""
+    logger.info("Weekly roster sync")
+    from etl.espn_client import sync_teams_from_espn, sync_rosters_from_espn
+    sync_teams_from_espn()
+    result = sync_rosters_from_espn()
+    logger.info(f"Roster sync done: {result}")
+
+
 def weekly_retrain():
     logger.info("Weekly model retrain")
     from ml.trainer import train_all
@@ -128,10 +137,17 @@ def initial_historical_load():
     from etl.defense_ratings import refresh_defense_ratings
     refresh_defense_ratings()
 
+    # Sync rosters after historical load to mark old players inactive
+    try:
+        from etl.espn_client import sync_rosters_from_espn
+        sync_rosters_from_espn()
+    except Exception as e:
+        logger.warning(f"Roster sync skipped: {e}")
+
     # Train models
     from ml.trainer import train_all, get_model_meta, STAT_COL_MAP
     models_ready = any(
-        get_model_meta(st).get("cv_auc") for st in STAT_COL_MAP
+        get_model_meta(st).get("cv_mae") for st in STAT_COL_MAP
     )
     if not models_ready or not already_complete:
         logger.info("Training ML models...")
@@ -163,8 +179,9 @@ def start_scheduler() -> BackgroundScheduler:
     scheduler.add_job(prizepicks_morning, CronTrigger(hour=9,  minute=0),  id="pp_morning",         replace_existing=True)
     scheduler.add_job(prizepicks_midday,  CronTrigger(hour=12, minute=0),  id="pp_midday",          replace_existing=True)
     scheduler.add_job(odds_ingest,        CronTrigger(hour=8,  minute=30), id="odds_ingest",        replace_existing=True)
-    scheduler.add_job(weekly_retrain,     CronTrigger(day_of_week="mon", hour=4,  minute=0), id="weekly_retrain",  replace_existing=True)
-    scheduler.add_job(weekly_backup,      CronTrigger(day_of_week="sun", hour=3,  minute=0), id="weekly_backup",   replace_existing=True)
+    scheduler.add_job(weekly_retrain,      CronTrigger(day_of_week="mon", hour=4,  minute=0), id="weekly_retrain",   replace_existing=True)
+    scheduler.add_job(weekly_roster_sync, CronTrigger(day_of_week="wed", hour=5,  minute=0), id="weekly_roster",    replace_existing=True)
+    scheduler.add_job(weekly_backup,      CronTrigger(day_of_week="sun", hour=3,  minute=0), id="weekly_backup",    replace_existing=True)
 
     scheduler.start()
     logger.info("Background scheduler started")

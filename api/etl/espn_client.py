@@ -365,6 +365,106 @@ def ingest_three_seasons(throttle: float = 0.3) -> list:
     return results
 
 
+def sync_teams_from_espn() -> int:
+    """
+    Fetch the current WNBA team list from ESPN and upsert into the DB.
+    This is the authoritative source — corrects any wrong ESPN IDs from the
+    seed data and adds expansion teams automatically.
+    Returns number of teams upserted.
+    """
+    try:
+        data = _get(f"{BASE}/teams", {"limit": 100})
+    except Exception as e:
+        logger.warning(f"Team sync failed: {e}")
+        return 0
+
+    sports = data.get("sports", [])
+    teams_raw = []
+    for sport in sports:
+        for league in sport.get("leagues", []):
+            teams_raw.extend(league.get("teams", []))
+
+    if not teams_raw:
+        # Some ESPN responses nest differently
+        teams_raw = data.get("teams", [])
+
+    count = 0
+    with get_conn() as conn:
+        for entry in teams_raw:
+            team = entry.get("team", entry)
+            espn_id = str(team.get("id", ""))
+            name    = team.get("displayName") or team.get("name", "")
+            abbr    = team.get("abbreviation", "")
+            if not espn_id or not name:
+                continue
+            upsert_team(conn, espn_id, name, abbr)
+            count += 1
+
+    logger.info(f"Team sync: {count} teams upserted from ESPN")
+    return count
+
+
+def sync_rosters_from_espn() -> dict:
+    """
+    For each team in the DB, fetch the current ESPN roster and upsert players.
+    Marks players no longer on any active roster as INACTIVE.
+    Returns {upserted: int, deactivated: int}.
+    """
+    with get_conn() as conn:
+        teams = conn.execute("SELECT id, espn_id, name FROM teams").fetchall()
+
+    seen_espn_ids: set[str] = set()
+    upserted = 0
+
+    for team in teams:
+        try:
+            data = _get(f"{BASE}/teams/{team['espn_id']}/roster")
+        except Exception as e:
+            logger.debug(f"Roster fetch failed team {team['name']}: {e}")
+            continue
+
+        athletes = data.get("athletes", [])
+        # ESPN sometimes nests under "items" or returns a list of position groups
+        if not athletes:
+            athletes = []
+            for group in data.get("roster", {}).get("items", []) or []:
+                athletes.extend(group.get("athletes", [group]) if isinstance(group, dict) else [group])
+
+        with get_conn() as conn:
+            for athlete in athletes:
+                espn_id  = str(athlete.get("id", ""))
+                name     = athlete.get("displayName") or athlete.get("fullName", "")
+                position = (athlete.get("position") or {}).get("abbreviation", "")
+                jersey   = athlete.get("jersey", "")
+                if not espn_id or not name:
+                    continue
+                seen_espn_ids.add(espn_id)
+                upsert_player(conn, espn_id, name, team["id"], position, jersey)
+                # Ensure active
+                conn.execute(
+                    "UPDATE players SET status = 'ACTIVE' WHERE espn_id = ?", (espn_id,)
+                )
+                upserted += 1
+
+        time.sleep(0.2)
+
+    # Deactivate players not seen in any current roster
+    deactivated = 0
+    if seen_espn_ids:
+        with get_conn() as conn:
+            cur = conn.execute("SELECT espn_id FROM players WHERE status = 'ACTIVE'")
+            active = [r["espn_id"] for r in cur.fetchall()]
+            for eid in active:
+                if eid not in seen_espn_ids:
+                    conn.execute(
+                        "UPDATE players SET status = 'INACTIVE' WHERE espn_id = ?", (eid,)
+                    )
+                    deactivated += 1
+
+    logger.info(f"Roster sync: {upserted} upserted, {deactivated} deactivated")
+    return {"upserted": upserted, "deactivated": deactivated}
+
+
 def ingest_last_n_days(n: int = 1, season: int = 2025, throttle: float = 0.3):
     today = date.today()
     for i in range(n, -1, -1):
