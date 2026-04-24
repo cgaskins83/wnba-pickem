@@ -20,8 +20,11 @@ SEASON_WINDOWS = {
     2022: (date(2022, 5, 6),  date(2022, 10, 16)),
     2023: (date(2023, 5, 19), date(2023, 10, 22)),
     2024: (date(2024, 5, 14), date(2024, 10, 20)),
-    2025: (date(2025, 5, 16), date(2025, 12, 31)),
+    2025: (date(2025, 5, 16), date(2025, 10, 20)),
+    2026: (date(2026, 4, 25), date(2026, 10, 25)),  # preseason Apr 25, reg season May 8
 }
+
+CURRENT_SEASON = 2026
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -367,7 +370,7 @@ def ingest_season(season: int, throttle: float = 0.3, skip_ingested: bool = True
 
 def ingest_three_seasons(throttle: float = 0.3) -> list:
     results = []
-    for season in [2022, 2023, 2024, 2025]:
+    for season in [2022, 2023, 2024, 2025, 2026]:
         start, end = SEASON_WINDOWS.get(season, (date(season, 5, 1), date(season, 10, 31)))
         if min(end, date.today()) < start:
             logger.info(f"Season {season} hasn't started — skipping")
@@ -479,7 +482,7 @@ def sync_rosters_from_espn() -> dict:
     return {"upserted": upserted, "deactivated": deactivated}
 
 
-def ingest_last_n_days(n: int = 1, season: int = 2025, throttle: float = 0.3):
+def ingest_last_n_days(n: int = 1, season: int = CURRENT_SEASON, throttle: float = 0.3):
     today = date.today()
     for i in range(n, -1, -1):
         d = today - timedelta(days=i)
