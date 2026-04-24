@@ -43,7 +43,18 @@ export const api = {
   // Tracker
   getTrackerSummary: () => req('/api/tracker/summary'),
   getPickResults:    (params = {}) => req(`/api/tracker/results?${new URLSearchParams(params)}`),
+  getAutoPicks:      (params = {}) => req(`/api/tracker/results?${new URLSearchParams(params)}`),
+  getManualPicks:    () => req('/api/tracker/manual-picks'),
+  getPnL:            () => req('/api/tracker/pnl'),
+  getModelHealth:    () => req('/api/tracker/health'),
+  getCalibration:    () => req('/api/tracker/calibration'),
   getCLVReport:      () => req('/api/tracker/clv'),
+
+  // Coverage
+  getCoverage: () => req('/api/coverage'),
+
+  // PrizePicks (getPPBoard is an alias kept for backward compat)
+  getPPBoard: (params = {}) => req(`/api/prizepicks/edges?${new URLSearchParams(params)}`),
 
   // Settings
   getSettings:    () => req('/api/settings'),

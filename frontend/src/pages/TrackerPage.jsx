@@ -26,12 +26,12 @@ export default function TrackerPage() {
       {/* Summary cards */}
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {summary.map(row => (
+          {(summary.by_tier || []).map(row => (
             <div key={row.tier} className="card text-center">
               <div className={clsx('text-xs font-semibold px-2 py-0.5 rounded-full border inline-block mb-2', tierColor(row.tier))}>
                 {row.tier || 'All'}
               </div>
-              <div className="font-mono text-2xl font-bold text-white">{row.win_rate}%</div>
+              <div className="font-mono text-2xl font-bold text-white">{row.hit_rate_pct}%</div>
               <div className="text-xs text-gray-500 mt-0.5">{row.total} picks</div>
               <div className="text-xs text-gray-500">CLV: {row.avg_clv > 0 ? '+' : ''}{parseFloat(row.avg_clv || 0).toFixed(2)}</div>
             </div>

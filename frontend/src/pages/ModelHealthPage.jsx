@@ -6,7 +6,7 @@ import {
   CartesianGrid, Tooltip, ReferenceLine
 } from 'recharts'
 import { api } from '../utils/api'
-import { fmtDate } from '../utils/format'
+import { fmtDate, TIER_DISPLAY } from '../utils/format'
 
 export default function ModelHealthPage() {
   const { data: health } = useQuery({ queryKey: ['model-health'], queryFn: api.getModelHealth })
@@ -88,7 +88,7 @@ export default function ModelHealthPage() {
 }
 
 function PerfTable({ title, rows }) {
-  const tierOrder = { Elite: 1, Solid: 2, Marginal: 3 }
+  const tierOrder = { A: 1, B: 2, C: 3 }
   const sorted = [...rows].sort((a, b) => (tierOrder[a.tier] || 9) - (tierOrder[b.tier] || 9))
 
   return (
@@ -112,10 +112,10 @@ function PerfTable({ title, rows }) {
                 <tr key={row.tier} className="border-b border-surface-700/50">
                   <td className="py-2 pr-4">
                     <span className={clsx('text-xs font-semibold',
-                      row.tier === 'Elite' ? 'text-amber-400'
-                      : row.tier === 'Solid' ? 'text-emerald-400'
+                      row.tier === 'A' ? 'text-amber-400'
+                      : row.tier === 'B' ? 'text-emerald-400'
                       : 'text-indigo-400'
-                    )}>{row.tier}</span>
+                    )}>{TIER_DISPLAY[row.tier] || row.tier}</span>
                   </td>
                   <td className="py-2 pr-4 text-right font-mono text-gray-400">{row.total}</td>
                   <td className={clsx('py-2 text-right font-mono font-bold',

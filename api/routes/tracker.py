@@ -74,6 +74,104 @@ def pick_summary():
     }
 
 
+@router.get("/tracker/pnl")
+def pick_pnl():
+    """Daily and cumulative P&L in units (1 unit staked per pick)."""
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT
+                date(settled_at) AS date,
+                SUM(CASE WHEN result = 'HIT' THEN 1.0 ELSE -1.0 END) AS daily_units
+            FROM pick_results
+            WHERE tier != 'NONE' AND source = 'live'
+            GROUP BY date(settled_at)
+            ORDER BY date
+        """)
+        rows = cur.fetchall()
+
+    cumulative = 0.0
+    result = []
+    for r in rows:
+        cumulative += float(r["daily_units"])
+        result.append({
+            "date":             r["date"],
+            "daily_units":      round(float(r["daily_units"]), 2),
+            "cumulative_units": round(cumulative, 2),
+        })
+    return result
+
+
+@router.get("/tracker/health")
+def model_health():
+    """Win rates over rolling windows for model health monitoring."""
+    with get_conn() as conn:
+        cur = conn.cursor()
+
+        def _rolling(days: int):
+            cur.execute(f"""
+                SELECT
+                    tier,
+                    COUNT(*) AS total,
+                    ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS win_rate
+                FROM pick_results
+                WHERE tier != 'NONE'
+                  AND source = 'live'
+                  AND settled_at >= datetime('now', '-{days} days')
+                GROUP BY tier
+                ORDER BY CASE tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END
+            """)
+            return [dict(r) for r in cur.fetchall()]
+
+        rolling_7d  = _rolling(7)
+        rolling_30d = _rolling(30)
+
+        # Elite (A-tier) last 20 picks alert
+        cur.execute("""
+            SELECT ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS rate
+            FROM (
+                SELECT result FROM pick_results
+                WHERE tier = 'A' AND source = 'live'
+                ORDER BY settled_at DESC LIMIT 20
+            )
+        """)
+        elite_row  = cur.fetchone()
+        elite_rate = float(elite_row["rate"] or 0) if elite_row else 0.0
+
+    return {
+        "elite_alert":        elite_rate < 55 and elite_rate > 0,
+        "elite_20pick_rate":  elite_rate,
+        "rolling_7d":         rolling_7d,
+        "rolling_30d":        rolling_30d,
+    }
+
+
+@router.get("/tracker/calibration")
+def tracker_calibration():
+    """Probability bucket calibration: when model says X%, what actually hit?"""
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT
+                ROUND(model_prob * 10) / 10 AS prob_bucket,
+                ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END), 4) AS actual_hit_rate,
+                COUNT(*) AS sample_size
+            FROM pick_results
+            WHERE model_prob IS NOT NULL AND tier != 'NONE'
+            GROUP BY prob_bucket
+            HAVING COUNT(*) >= 5
+            ORDER BY prob_bucket
+        """)
+        rows = cur.fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.get("/tracker/manual-picks")
+def manual_picks():
+    """Stub — manual pick logging not yet implemented."""
+    return []
+
+
 @router.get("/tracker/clv")
 def clv_report(limit: int = Query(50, le=200)):
     with get_conn() as conn:
