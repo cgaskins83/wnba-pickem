@@ -73,12 +73,36 @@ def _make_bundle(X: pd.DataFrame, y: pd.Series) -> dict:
     }
 
 
+def _l5_proxy_line(conn, player_id: int, game_id: int, col: str) -> float | None:
+    """L5 avg of col in games strictly before game_id — same proxy as backtest."""
+    cur = conn.execute(f"""
+        SELECT AVG(sub.val) AS l5
+        FROM (
+            SELECT pl.{col} AS val
+            FROM player_logs pl
+            JOIN games g ON g.id = pl.game_id
+            WHERE pl.player_id = ?
+              AND g.id < ?
+              AND pl.exclude_blowout = 0
+              AND pl.exclude_injury_out = 0
+              AND pl.{col} IS NOT NULL
+            ORDER BY g.game_time DESC
+            LIMIT 5
+        ) sub
+    """, (player_id, game_id))
+    row = cur.fetchone()
+    val = row["l5"] if row else None
+    return float(val) if val is not None else None
+
+
 def build_training_data(stat_type: str) -> pd.DataFrame:
     col = STAT_COL_MAP[stat_type]
     rows = []
 
     with get_conn() as conn:
         cur = conn.cursor()
+
+        # ── Primary: use real prop lines ─────────────────────────
         cur.execute("""
             SELECT pl.player_id, pl.game_id, pl.line_score,
                    pl.created_at AS line_date
@@ -98,8 +122,7 @@ def build_training_data(stat_type: str) -> pd.DataFrame:
             cur.execute(f"""
                 SELECT {col} AS actual FROM player_logs
                 WHERE player_id = ? AND game_id = ?
-                  AND exclude_blowout = 0
-                  AND exclude_injury_out = 0
+                  AND exclude_blowout = 0 AND exclude_injury_out = 0
             """, (pid, gid))
             actual_row = cur.fetchone()
             if not actual_row or actual_row["actual"] is None:
@@ -110,9 +133,48 @@ def build_training_data(stat_type: str) -> pd.DataFrame:
             except Exception:
                 continue
 
-            feat["target"]   = float(actual_row["actual"])
-            feat["date"]     = line_date
+            feat["target"] = float(actual_row["actual"])
+            feat["date"]   = line_date
             rows.append(feat)
+
+        # ── Fallback: build from game logs when prop_lines empty ──
+        if len(rows) < 30:
+            logger.info(f"{stat_type}: only {len(rows)} prop-line rows — building from game logs")
+            cur.execute("""
+                SELECT DISTINCT pl.player_id, pl.game_id, g.game_time
+                FROM player_logs pl
+                JOIN games g ON g.id = pl.game_id
+                WHERE g.status = 'final'
+                  AND pl.exclude_injury_out = 0
+                ORDER BY g.game_time
+            """)
+            combos = cur.fetchall()
+
+            for combo in combos:
+                pid = combo["player_id"]
+                gid = combo["game_id"]
+
+                cur.execute(f"""
+                    SELECT {col} AS actual FROM player_logs
+                    WHERE player_id = ? AND game_id = ?
+                      AND exclude_blowout = 0
+                """, (pid, gid))
+                actual_row = cur.fetchone()
+                if not actual_row or actual_row["actual"] is None:
+                    continue
+
+                proxy_line = _l5_proxy_line(conn, pid, gid, col)
+                if proxy_line is None:
+                    continue
+
+                try:
+                    feat = build_feature_row(pid, gid, stat_type, proxy_line)
+                except Exception:
+                    continue
+
+                feat["target"] = float(actual_row["actual"])
+                feat["date"]   = combo["game_time"]
+                rows.append(feat)
 
     if not rows:
         return pd.DataFrame()
