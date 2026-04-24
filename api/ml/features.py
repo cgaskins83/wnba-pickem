@@ -125,7 +125,10 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
         drtg_row = cur.fetchone()
         drtg     = float(drtg_row["drtg"] or 100.0) if drtg_row else 100.0
         rank_col = RANK_MAP.get(stat_type.upper(), "opp_pts_rank")
-        def_rank = float(drtg_row[rank_col] or 6.0) if drtg_row else 6.0
+        try:
+            def_rank = float(drtg_row[rank_col] or 6.0) if drtg_row else 6.0
+        except (KeyError, IndexError):
+            def_rank = 6.0
 
         mins_vals  = [float(r["minutes"] or 0) for r in logs[:5] if r["minutes"]]
         usage_vals = [float(r["usage_rate"] or 0) for r in logs[:5] if r["usage_rate"]]

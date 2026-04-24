@@ -3,7 +3,11 @@ from db import get_conn
 
 router = APIRouter()
 
-ALLOWED_SORT = {"name", "team_id", "position"}
+SORT_COL_MAP = {
+    "name":    "p.name",
+    "team_id": "p.team_id",
+    "position": "p.position",
+}
 
 
 @router.get("/players")
@@ -12,8 +16,7 @@ def list_players(
     search: str = Query(None),
     sort: str = Query("name"),
 ):
-    if sort not in ALLOWED_SORT:
-        sort = "name"
+    sort_col = SORT_COL_MAP.get(sort, "p.name")
 
     with get_conn() as conn:
         cur = conn.cursor()
@@ -36,7 +39,7 @@ def list_players(
             FROM players p
             LEFT JOIN teams t ON t.id = p.team_id
             WHERE {where}
-            ORDER BY p.{sort}
+            ORDER BY {sort_col}
         """, params)
         rows = cur.fetchall()
 

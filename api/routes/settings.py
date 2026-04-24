@@ -48,12 +48,11 @@ def update_settings(body: SettingsUpdate):
 
     set_clause = ", ".join(f"{k} = ?" for k in updates)
     params = list(updates.values())
-    params.append("datetime('now')")
 
     with get_conn() as conn:
         conn.execute(
             f"UPDATE user_settings SET {set_clause}, updated_at = datetime('now') WHERE id = 1",
-            params[:-1],  # updated_at is a literal, not a param
+            params,
         )
 
     return get_settings()

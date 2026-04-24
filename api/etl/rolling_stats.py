@@ -22,7 +22,7 @@ STAT_COLS = {
 
 
 def compute_rolling(player_id: int, stat_type: str, as_of: date, line: float = None):
-    col = STAT_COLS[stat_type]
+    col = STAT_COLS[stat_type.upper()]
     with get_conn() as conn:
         cur = conn.cursor()
         cur.execute(f"""

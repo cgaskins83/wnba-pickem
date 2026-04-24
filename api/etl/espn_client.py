@@ -275,14 +275,24 @@ def ingest_date(date_str: str, season: int, throttle: float = 0.3) -> int:
                         fta = int(_s(stats, "FTA"))
                         pm  = _s(stats, "+/-")
 
+                        # Composite stats
+                        pra = pts + reb + ast
+                        pr  = pts + reb
+                        pa  = pts + ast
+
+                        # Usage proxy: (FGA + 0.44*FTA + TOV) / minutes
+                        # Correlates with true usage rate without needing team totals
+                        usage_rate = round((fga + 0.44 * fta + tov) / max(minutes, 1), 4)
+
                         conn.execute("""
                             INSERT INTO player_logs
                               (player_id, game_id, team_id, opponent_id, is_home,
                                minutes, points, rebounds, assists, steals, blocks,
                                threes_made, turnovers, fg_made, fg_attempted,
-                               ft_made, ft_attempted, plus_minus,
+                               ft_made, ft_attempted, plus_minus, usage_rate,
+                               pra, pr, pa,
                                exclude_blowout, exclude_injury_out)
-                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                             ON CONFLICT(player_id, game_id) DO UPDATE
                               SET minutes          = excluded.minutes,
                                   points           = excluded.points,
@@ -297,12 +307,17 @@ def ingest_date(date_str: str, season: int, throttle: float = 0.3) -> int:
                                   ft_made          = excluded.ft_made,
                                   ft_attempted     = excluded.ft_attempted,
                                   plus_minus       = excluded.plus_minus,
+                                  usage_rate       = excluded.usage_rate,
+                                  pra              = excluded.pra,
+                                  pr               = excluded.pr,
+                                  pa               = excluded.pa,
                                   exclude_blowout  = excluded.exclude_blowout,
                                   exclude_injury_out = excluded.exclude_injury_out
                         """, (
                             player_id, game_id, db_team_id, opp_id, is_home,
                             minutes, pts, reb, ast, stl, blk, tpm, tov,
-                            fgm, fga, ftm, fta, pm, is_blowout, exclude_injury,
+                            fgm, fga, ftm, fta, pm, usage_rate,
+                            pra, pr, pa, is_blowout, exclude_injury,
                         ))
 
             ingested += 1
