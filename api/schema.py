@@ -296,22 +296,23 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
                 (key,)
             )
 
-        # Seed teams
+        # Seed the 12 established teams with verified ESPN IDs.
+        # 2025 expansion teams (Golden State Valkyries, Portland Fire, Toronto)
+        # are intentionally omitted — sync_teams_from_espn() adds them on
+        # startup with the correct ESPN IDs pulled live from the API.
         teams = [
-            ('4',  'Atlanta Dream',          'ATL'),
-            ('5',  'Chicago Sky',            'CHI'),
-            ('6',  'Connecticut Sun',        'CON'),
-            ('3',  'Dallas Wings',           'DAL'),
-            ('8',  'Indiana Fever',          'IND'),
-            ('10', 'Las Vegas Aces',         'LV'),
-            ('11', 'Los Angeles Sparks',     'LA'),
-            ('14', 'Minnesota Lynx',         'MIN'),
-            ('16', 'New York Liberty',       'NY'),
-            ('17', 'Phoenix Mercury',        'PHX'),
-            ('20', 'Seattle Storm',          'SEA'),
-            ('19', 'Washington Mystics',     'WSH'),
-            ('24', 'Golden State Valkyries', 'GSV'),
-            ('26', 'Portland Fire',          'POR'),
+            ('4',  'Atlanta Dream',      'ATL'),
+            ('5',  'Chicago Sky',        'CHI'),
+            ('6',  'Connecticut Sun',    'CON'),
+            ('3',  'Dallas Wings',       'DAL'),
+            ('8',  'Indiana Fever',      'IND'),
+            ('10', 'Las Vegas Aces',     'LV'),
+            ('11', 'Los Angeles Sparks', 'LA'),
+            ('14', 'Minnesota Lynx',     'MIN'),
+            ('16', 'New York Liberty',   'NY'),
+            ('17', 'Phoenix Mercury',    'PHX'),
+            ('20', 'Seattle Storm',      'SEA'),
+            ('19', 'Washington Mystics', 'WSH'),
         ]
         conn.executemany(
             "INSERT OR IGNORE INTO teams (espn_id, name, abbreviation) VALUES (?, ?, ?)",
