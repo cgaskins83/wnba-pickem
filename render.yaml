@@ -15,7 +15,6 @@ services:
     rootDir: api
     buildCommand: pip install -r requirements.txt
     startCommand: bash ../start.sh
-    pythonVersion: "3.11.7"
     healthCheckPath: /api/health
     disk:
       name: wnba-data
