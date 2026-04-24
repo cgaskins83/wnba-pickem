@@ -215,6 +215,7 @@ CREATE TABLE IF NOT EXISTS pick_results (
   id              INTEGER PRIMARY KEY,
   edge_id         INTEGER UNIQUE REFERENCES prizepicks_edges(id),
   player_id       INTEGER REFERENCES players(id),
+  game_id         INTEGER REFERENCES games(id),
   stat_type       TEXT,
   line_score      REAL,
   actual_stat     REAL,
@@ -222,6 +223,8 @@ CREATE TABLE IF NOT EXISTS pick_results (
   result          TEXT,
   edge_pct        REAL,
   tier            TEXT,
+  model_prob      REAL,
+  source          TEXT DEFAULT 'live',
   clv_delta       REAL,
   settled_at      TEXT DEFAULT (datetime('now'))
 );
@@ -317,11 +320,14 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
 
     # ── Migrations: add columns to existing tables ───────────────
     _migrations = [
-        "ALTER TABLE predictions ADD COLUMN floor_pred   REAL",
-        "ALTER TABLE predictions ADD COLUMN median_pred  REAL",
-        "ALTER TABLE predictions ADD COLUMN ceiling_pred REAL",
-        "ALTER TABLE predictions ADD COLUMN mu           REAL",
-        "ALTER TABLE predictions ADD COLUMN sigma        REAL",
+        "ALTER TABLE predictions  ADD COLUMN floor_pred   REAL",
+        "ALTER TABLE predictions  ADD COLUMN median_pred  REAL",
+        "ALTER TABLE predictions  ADD COLUMN ceiling_pred REAL",
+        "ALTER TABLE predictions  ADD COLUMN mu           REAL",
+        "ALTER TABLE predictions  ADD COLUMN sigma        REAL",
+        "ALTER TABLE pick_results ADD COLUMN game_id      INTEGER",
+        "ALTER TABLE pick_results ADD COLUMN model_prob   REAL",
+        "ALTER TABLE pick_results ADD COLUMN source       TEXT DEFAULT 'live'",
     ]
     with get_conn() as conn:
         for stmt in _migrations:

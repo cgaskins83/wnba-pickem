@@ -46,9 +46,8 @@ def calibration_summary():
                 pr.tier,
                 COUNT(*) AS total,
                 SUM(CASE WHEN pr.result = 'HIT' THEN 1 ELSE 0 END) AS hits,
-                AVG(pe.model_prob) AS avg_model_prob
+                AVG(pr.model_prob) AS avg_model_prob
             FROM pick_results pr
-            LEFT JOIN prizepicks_edges pe ON pe.id = pr.edge_id
             WHERE pr.tier != 'NONE'
             GROUP BY pr.tier
         """)
@@ -60,9 +59,8 @@ def calibration_summary():
                 pr.stat_type,
                 COUNT(*) AS total,
                 SUM(CASE WHEN pr.result = 'HIT' THEN 1 ELSE 0 END) AS hits,
-                AVG(pe.model_prob) AS avg_model_prob
+                AVG(pr.model_prob) AS avg_model_prob
             FROM pick_results pr
-            LEFT JOIN prizepicks_edges pe ON pe.id = pr.edge_id
             WHERE pr.tier != 'NONE'
             GROUP BY pr.stat_type
             ORDER BY pr.stat_type
@@ -125,9 +123,8 @@ def calibration_buckets():
                 CAST(ROUND(pr.edge_pct / 5.0) * 5 AS INTEGER) AS edge_bucket,
                 COUNT(*) AS total,
                 SUM(CASE WHEN pr.result = 'HIT' THEN 1 ELSE 0 END) AS hits,
-                AVG(pe.model_prob) AS avg_model_prob
+                AVG(pr.model_prob) AS avg_model_prob
             FROM pick_results pr
-            LEFT JOIN prizepicks_edges pe ON pe.id = pr.edge_id
             WHERE pr.tier != 'NONE' AND pr.edge_pct IS NOT NULL
             GROUP BY pr.tier, pr.stat_type, edge_bucket
             ORDER BY pr.stat_type, edge_bucket

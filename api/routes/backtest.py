@@ -1,0 +1,126 @@
+"""
+Backtest endpoints — historical data loading and walk-forward backtest.
+
+Workflow:
+  1. POST /api/backtest/load-history   — pull 2022-2025 game logs from ESPN
+  2. POST /api/backtest/run            — walk-forward backtest over loaded logs
+  3. GET  /api/backtest/status         — how many backtest results exist
+
+After running both, GET /api/calibration will have real data.
+"""
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from pydantic import BaseModel
+from db import get_conn
+
+router = APIRouter()
+
+
+class BacktestRunRequest(BaseModel):
+    overwrite: bool = False   # set True to re-run on already-processed games
+
+
+@router.post("/backtest/load-history")
+def load_history(background_tasks: BackgroundTasks):
+    """
+    Pull all available WNBA game logs from ESPN (2022–present).
+    Runs in the background — can take 5–20 min depending on ESPN rate limits.
+    Check /api/status or logs to monitor progress.
+    """
+    def _run():
+        from etl.espn_client import ingest_three_seasons
+        import logging
+        logging.getLogger(__name__).info("Historical load started")
+        results = ingest_three_seasons(throttle=0.4)
+        logging.getLogger(__name__).info(f"Historical load done: {results}")
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "note": "Loading 2022–present game logs in background"}
+
+
+@router.post("/backtest/load-history-sync")
+def load_history_sync():
+    """Synchronous version — blocks until complete. Use for small date ranges."""
+    try:
+        from etl.espn_client import ingest_three_seasons
+        results = ingest_three_seasons(throttle=0.4)
+        return {"status": "complete", "seasons": results}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/backtest/run")
+def run_backtest(req: BacktestRunRequest, background_tasks: BackgroundTasks):
+    """
+    Walk-forward backtest over all loaded game logs.
+    Uses L5 avg as proxy line. Stores HIT/MISS in pick_results (source='backtest').
+    Runs in the background — check /api/backtest/status for progress.
+    """
+    def _run():
+        from etl.backtest import run_backtest as _backtest
+        import logging
+        logging.getLogger(__name__).info("Backtest started")
+        result = _backtest(overwrite=req.overwrite)
+        logging.getLogger(__name__).info(f"Backtest done: {result}")
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "overwrite": req.overwrite}
+
+
+@router.post("/backtest/run-sync")
+def run_backtest_sync(req: BacktestRunRequest):
+    """Synchronous backtest — returns when complete. May take several minutes."""
+    try:
+        from etl.backtest import run_backtest as _backtest
+        result = _backtest(overwrite=req.overwrite)
+        return {"status": "complete", **result}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/backtest/status")
+def backtest_status():
+    """Summary of backtest results currently in pick_results."""
+    with get_conn() as conn:
+        cur = conn.cursor()
+
+        cur.execute("""
+            SELECT
+                source,
+                COUNT(*) AS total,
+                SUM(CASE WHEN result = 'HIT' THEN 1 ELSE 0 END) AS hits,
+                ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS hit_rate_pct,
+                COUNT(DISTINCT player_id) AS unique_players,
+                COUNT(DISTINCT game_id)   AS unique_games
+            FROM pick_results
+            GROUP BY source
+        """)
+        by_source = cur.fetchall()
+
+        cur.execute("""
+            SELECT
+                tier,
+                source,
+                COUNT(*) AS total,
+                SUM(CASE WHEN result = 'HIT' THEN 1 ELSE 0 END) AS hits,
+                ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS hit_rate_pct
+            FROM pick_results
+            WHERE tier != 'NONE'
+            GROUP BY tier, source
+            ORDER BY CASE tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END, source
+        """)
+        by_tier = cur.fetchall()
+
+        cur.execute("""
+            SELECT COUNT(DISTINCT date(g.game_time)) AS ingested_dates,
+                   MIN(g.game_time) AS earliest_game,
+                   MAX(g.game_time) AS latest_game,
+                   COUNT(DISTINCT g.id) AS total_games
+            FROM games g WHERE g.status = 'final'
+        """)
+        game_stats = cur.fetchone()
+
+    return {
+        "game_data":  dict(game_stats) if game_stats else {},
+        "by_source":  [dict(r) for r in by_source],
+        "by_tier":    [dict(r) for r in by_tier],
+    }
