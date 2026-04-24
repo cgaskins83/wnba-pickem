@@ -11,6 +11,7 @@ STAT_COL_MAP = {
     "AST": "assists",
     "STL": "steals",
     "BLK": "blocks",
+    "3PM": "threes_made",
     "PRA": "pra",
     "PR":  "pr",
     "PA":  "pa",
@@ -28,6 +29,7 @@ RANK_MAP = {
     "PR":  "opp_pts_rank", "PA":  "opp_pts_rank",
     "REB": "opp_reb_rank",
     "AST": "opp_ast_rank",
+    "3PM": "opp_pts_rank",
     "STL": "opp_pts_rank",
     "BLK": "opp_pts_rank",
 }
@@ -77,7 +79,7 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
         # Current game
         cur.execute("""
             SELECT home_team_id, away_team_id, pace,
-                   home_implied_total, away_implied_total
+                   home_implied_total, away_implied_total, game_time, season
             FROM games WHERE id = ?
         """, (game_id,))
         game = cur.fetchone()
@@ -88,10 +90,26 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
 
         is_home = int(game["home_team_id"] == team_id)
         opp_id  = game["away_team_id"] if is_home else game["home_team_id"]
-        implied_total = (
-            game["home_implied_total"] if is_home else game["away_implied_total"]
-        ) or 75.0
-        pace = float(game["pace"] or 88.0)
+
+        # implied_total: use stored value, fall back to team's rolling avg pts scored
+        raw_implied = game["home_implied_total"] if is_home else game["away_implied_total"]
+        if raw_implied:
+            implied_total = float(raw_implied)
+        else:
+            cur.execute("""
+                SELECT ROUND(AVG(
+                    CASE WHEN g2.home_team_id = ? THEN g2.home_score ELSE g2.away_score END
+                ), 1) AS avg_pts
+                FROM games g2
+                WHERE (g2.home_team_id = ? OR g2.away_team_id = ?)
+                  AND g2.status = 'final' AND g2.game_time < ?
+                  AND g2.season = ?
+            """, (team_id, team_id, team_id, game["game_time"], game["season"]))
+            r = cur.fetchone()
+            implied_total = float(r["avg_pts"]) if r and r["avg_pts"] else 80.0
+
+        # pace: use stored value, fall back to WNBA average (~83 possessions/game)
+        pace = float(game["pace"] or 83.0)
 
         # Back-to-back: compare to previous game time
         cur.execute("""

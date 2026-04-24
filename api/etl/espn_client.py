@@ -136,6 +136,21 @@ def _s(stats: dict, key: str, default=0):
         return default
 
 
+def _split(stats: dict, key: str) -> tuple[int, int]:
+    """Parse ESPN combined 'made-attempted' fields like '7-15' or '1-1'."""
+    raw = str(stats.get(key, "0-0") or "0-0").strip()
+    if "-" in raw:
+        try:
+            parts = raw.split("-")
+            return int(float(parts[0])), int(float(parts[1]))
+        except (ValueError, IndexError):
+            return 0, 0
+    try:
+        return int(float(raw)), 0
+    except ValueError:
+        return 0, 0
+
+
 # ── Progress tracking ─────────────────────────────────────────────────────────
 
 def mark_date_ingested(date_str: str, season: int):
@@ -267,13 +282,12 @@ def ingest_date(date_str: str, season: int, throttle: float = 0.3) -> int:
                         ast = _s(stats, "AST")
                         stl = _s(stats, "STL")
                         blk = _s(stats, "BLK")
-                        tpm = _s(stats, "3PM")
                         tov = _s(stats, "TO")
-                        fgm = int(_s(stats, "FGM"))
-                        fga = int(_s(stats, "FGA"))
-                        ftm = int(_s(stats, "FTM"))
-                        fta = int(_s(stats, "FTA"))
                         pm  = _s(stats, "+/-")
+                        # ESPN uses combined fields: "FG"="7-15", "FT"="5-5", "3PT"="1-1"
+                        fgm, fga = _split(stats, "FG")
+                        ftm, fta = _split(stats, "FT")
+                        tpm, _   = _split(stats, "3PT")
 
                         # Composite stats
                         pra = pts + reb + ast
@@ -473,3 +487,140 @@ def ingest_last_n_days(n: int = 1, season: int = 2025, throttle: float = 0.3):
             ingest_date(d.strftime("%Y%m%d"), season, throttle=throttle)
         except Exception as e:
             logger.error(f"Failed ingesting {d}: {e}")
+
+
+def compute_team_defense_ratings() -> int:
+    """
+    Calculate team defensive ratings from game scores already in the DB.
+    Uses points allowed per game as drtg proxy. Ranks teams within each season.
+    Returns number of rows upserted.
+    """
+    today_str = date.today().isoformat()
+    with get_conn() as conn:
+        cur = conn.execute("""
+            WITH team_games AS (
+                SELECT home_team_id AS team_id, season,
+                       away_score AS pts_allowed, home_score AS pts_scored
+                FROM games WHERE status = 'final' AND away_score IS NOT NULL
+                UNION ALL
+                SELECT away_team_id, season,
+                       home_score AS pts_allowed, away_score AS pts_scored
+                FROM games WHERE status = 'final' AND home_score IS NOT NULL
+            )
+            SELECT team_id, season,
+                   ROUND(AVG(pts_allowed), 2) AS avg_pts_allowed,
+                   ROUND(AVG(pts_scored),  2) AS avg_pts_scored,
+                   COUNT(*) AS games_played
+            FROM team_games
+            GROUP BY team_id, season
+        """)
+        rows = cur.fetchall()
+
+        # Upsert drtg (avg pts allowed)
+        for row in rows:
+            conn.execute("""
+                INSERT INTO team_defense_ratings (team_id, season, as_of_date, drtg)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(team_id, season, as_of_date)
+                DO UPDATE SET drtg = excluded.drtg
+            """, (row["team_id"], row["season"], today_str, row["avg_pts_allowed"]))
+
+        # Compute within-season rank (1 = best defense = fewest pts allowed)
+        cur = conn.execute("""
+            SELECT id, team_id, season, drtg,
+                   RANK() OVER (PARTITION BY season ORDER BY drtg ASC) AS rnk
+            FROM team_defense_ratings
+            WHERE as_of_date = ?
+        """, (today_str,))
+        for r in cur.fetchall():
+            conn.execute(
+                "UPDATE team_defense_ratings SET opp_pts_rank = ? WHERE id = ?",
+                (r["rnk"], r["id"])
+            )
+
+    logger.info(f"Team defense ratings updated: {len(rows)} rows")
+    return len(rows)
+
+
+def update_game_implied_totals() -> int:
+    """
+    Populate games.home_implied_total / away_implied_total from each team's
+    season-average points scored. Uses only games played before the target game
+    to avoid data leakage.
+    Returns number of games updated.
+    """
+    updated = 0
+    with get_conn() as conn:
+        # Get all final games that still have NULL implied totals
+        cur = conn.execute("""
+            SELECT g.id, g.home_team_id, g.away_team_id, g.season, g.game_time
+            FROM games g
+            WHERE g.status = 'final'
+              AND (g.home_implied_total IS NULL OR g.away_implied_total IS NULL)
+            ORDER BY g.game_time
+        """)
+        games = cur.fetchall()
+
+        for game in games:
+            gid      = game["id"]
+            home_tid = game["home_team_id"]
+            away_tid = game["away_team_id"]
+            season   = game["season"]
+            gtime    = game["game_time"]
+
+            def team_avg_pts(tid):
+                r = conn.execute("""
+                    SELECT ROUND(AVG(
+                        CASE WHEN g2.home_team_id = ? THEN g2.home_score
+                             ELSE g2.away_score END
+                    ), 1) AS avg_pts
+                    FROM games g2
+                    WHERE (g2.home_team_id = ? OR g2.away_team_id = ?)
+                      AND g2.status = 'final'
+                      AND g2.game_time < ?
+                      AND g2.season = ?
+                """, (tid, tid, tid, gtime, season)).fetchone()
+                return r["avg_pts"] if r and r["avg_pts"] else None
+
+            home_avg = team_avg_pts(home_tid)
+            away_avg = team_avg_pts(away_tid)
+
+            if home_avg is not None and away_avg is not None:
+                conn.execute("""
+                    UPDATE games SET home_implied_total = ?, away_implied_total = ?
+                    WHERE id = ?
+                """, (home_avg, away_avg, gid))
+                updated += 1
+
+    logger.info(f"Game implied totals updated: {updated} games")
+    return updated
+
+
+def reindex_box_scores(seasons: list[int] = None, throttle: float = 0.5) -> dict:
+    """
+    Clear player_logs and ingestion_progress for the given seasons, then re-ingest.
+    This fixes data where ESPN labels were parsed incorrectly (e.g., 3PM, FGM).
+    """
+    if seasons is None:
+        seasons = [2022, 2023, 2024, 2025]
+
+    logger.info(f"Reindexing box scores for seasons: {seasons}")
+    with get_conn() as conn:
+        for season in seasons:
+            # Delete player_logs for games in this season
+            conn.execute("""
+                DELETE FROM player_logs WHERE game_id IN (
+                    SELECT id FROM games WHERE season = ?
+                )
+            """, (season,))
+            # Clear ingestion_progress so dates are re-processed
+            conn.execute("""
+                DELETE FROM ingestion_progress WHERE season = ?
+            """, (season,))
+        logger.info(f"Cleared player_logs and progress for seasons {seasons}")
+
+    results = []
+    for season in seasons:
+        results.append(ingest_season(season, throttle=throttle, skip_ingested=True))
+
+    return {"seasons": results}

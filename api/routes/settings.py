@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel
 from typing import Optional, List
 from db import get_conn
@@ -75,6 +75,35 @@ def sync_rosters():
     from etl.espn_client import sync_rosters_from_espn
     result = sync_rosters_from_espn()
     return result
+
+
+@router.post("/admin/compute-team-stats")
+def compute_team_stats():
+    """
+    Calculate team defense ratings (drtg, opp_pts_rank) and game implied totals
+    from existing game scores in the DB. Run once after historical load.
+    """
+    from etl.espn_client import compute_team_defense_ratings, update_game_implied_totals
+    drtg_rows  = compute_team_defense_ratings()
+    games_upd  = update_game_implied_totals()
+    return {"defense_ratings_upserted": drtg_rows, "games_updated": games_upd}
+
+
+@router.post("/admin/reindex-box-scores")
+def reindex_box_scores(background_tasks: BackgroundTasks):
+    """
+    Re-fetch all ESPN box scores to fix field parsing (3PM, FGM, FGA, FTM, FTA).
+    WARNING: This deletes and re-ingests all player_logs. Takes 20-60 minutes.
+    """
+    def _run():
+        from etl.espn_client import reindex_box_scores as _reindex
+        import logging
+        logging.getLogger(__name__).info("Box score reindex started")
+        result = _reindex()
+        logging.getLogger(__name__).info(f"Box score reindex done: {result}")
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "note": "Re-ingesting all box scores in background. Check /api/status for progress."}
 
 
 @router.get("/status")

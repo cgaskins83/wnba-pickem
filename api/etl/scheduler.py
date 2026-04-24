@@ -123,6 +123,15 @@ def initial_historical_load():
     from etl.defense_ratings import refresh_defense_ratings
     refresh_defense_ratings()
 
+    # Compute team stats from game scores (implied totals, drtg)
+    logger.info("Computing team stats from game scores...")
+    try:
+        from etl.espn_client import compute_team_defense_ratings, update_game_implied_totals
+        compute_team_defense_ratings()
+        update_game_implied_totals()
+    except Exception as e:
+        logger.warning(f"Team stats computation skipped: {e}")
+
     # Sync rosters after historical load to mark old players inactive
     try:
         from etl.espn_client import sync_rosters_from_espn
