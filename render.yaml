@@ -27,8 +27,6 @@ services:
         value: /data/artifacts
       - key: BACKUP_DIR
         value: /data/backups
-      - key: THE_ODDS_API_KEY
-        sync: false       # set manually in Render dashboard
       - key: PRIZEPICKS_COOKIE
         sync: false       # updated daily via Settings page
 

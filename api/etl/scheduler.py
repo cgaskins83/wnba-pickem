@@ -42,14 +42,6 @@ def nightly_reconcile():
     reconcile_date()
 
 
-def odds_ingest():
-    from etl.odds_client import ingest_odds
-    logger.info("Running odds ingest")
-    try:
-        ingest_odds()
-    except Exception as e:
-        logger.warning(f"Odds ingest skipped: {e}")
-
 
 def weekly_roster_sync():
     """Sync team rosters from ESPN — picks up trades, signings, cuts."""
@@ -123,12 +115,6 @@ def initial_historical_load():
         from etl.espn_client import ingest_three_seasons
         ingest_three_seasons(throttle=0.3)
 
-        try:
-            from etl.odds_client import ingest_odds
-            ingest_odds()
-        except Exception as e:
-            logger.warning(f"Odds ingest skipped (no key?): {e}")
-
     logger.info("Refreshing rolling stats...")
     from etl.rolling_stats import refresh_all_rolling
     refresh_all_rolling()
@@ -178,7 +164,6 @@ def start_scheduler() -> BackgroundScheduler:
     scheduler.add_job(nightly_reconcile,  CronTrigger(hour=2,  minute=30), id="nightly_reconcile", replace_existing=True)
     scheduler.add_job(prizepicks_morning, CronTrigger(hour=9,  minute=0),  id="pp_morning",         replace_existing=True)
     scheduler.add_job(prizepicks_midday,  CronTrigger(hour=12, minute=0),  id="pp_midday",          replace_existing=True)
-    scheduler.add_job(odds_ingest,        CronTrigger(hour=8,  minute=30), id="odds_ingest",        replace_existing=True)
     scheduler.add_job(weekly_retrain,      CronTrigger(day_of_week="mon", hour=4,  minute=0), id="weekly_retrain",   replace_existing=True)
     scheduler.add_job(weekly_roster_sync, CronTrigger(day_of_week="wed", hour=5,  minute=0), id="weekly_roster",    replace_existing=True)
     scheduler.add_job(weekly_backup,      CronTrigger(day_of_week="sun", hour=3,  minute=0), id="weekly_backup",    replace_existing=True)
