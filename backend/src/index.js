@@ -11,6 +11,7 @@ import trackerRouter from './routes/tracker.js';
 import settingsRouter from './routes/settings.js';
 import healthRouter from './routes/health.js';
 import gamesRouter from './routes/games.js';
+import { runMigrations } from './migrate.js';
 
 dotenv.config();
 
@@ -47,4 +48,13 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log(`Backend running on :${PORT}`));
+
+// Run migrations before accepting traffic
+runMigrations()
+  .then(() => {
+    app.listen(PORT, () => console.log(`Backend running on :${PORT}`));
+  })
+  .catch(err => {
+    console.error('Startup failed during migration:', err);
+    process.exit(1);
+  });

@@ -2,18 +2,22 @@
 ## Deploy: https://dashboard.render.com/blueprints → Connect this repo
 ##
 ## Service tiers:
-##   DB         — free (1 GB, 90-day expiry on free plan → upgrade to $7/mo for prod)
-##   Backend    — starter ($7/mo) recommended so it never spins down
-##   ML Service — starter ($7/mo) — model inference needs persistent uptime
-##   ETL Worker — starter ($7/mo) — must stay alive for APScheduler cron jobs
+##   DB         — starter ($7/mo) — NEVER use free: it auto-deletes after 90 days
+##   Backend    — starter ($7/mo)
+##   ML Service — starter ($7/mo)
+##   ETL Worker — starter ($7/mo) — must be paid so APScheduler crons never sleep
 ##   Frontend   — free static site
+##
+## Total: ~$28/mo
 
 services:
 
   # ── PostgreSQL ──────────────────────────────────────────────
+  # starter plan = persistent storage, daily automated backups, no expiry.
+  # DO NOT downgrade to free — it hard-deletes the DB after 90 days.
   - type: pserv
     name: wnba-pickem-db
-    plan: free          # upgrade to "starter" for production (no 90-day limit)
+    plan: starter
     databaseName: wnba_pickem
     user: wnba_user
 
@@ -75,8 +79,12 @@ services:
     runtime: python
     plan: starter       # workers must be paid — free workers sleep and miss cron jobs
     rootDir: etl
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r requirements.txt && apt-get install -y postgresql-client
     startCommand: python scheduler.py
+    disk:
+      name: etl-backups
+      mountPath: /app/backups
+      sizeGB: 5          # weekly compressed pg_dumps — ~50–200 MB each
     envVars:
       - key: DATABASE_URL
         fromDatabase:
@@ -97,6 +105,8 @@ services:
         sync: false
       - key: COOKIE_REFRESH_ALERT_EMAIL
         sync: false
+      - key: BACKUP_DIR
+        value: /app/backups
 
   # ── Frontend (static site) ──────────────────────────────────
   - type: web
