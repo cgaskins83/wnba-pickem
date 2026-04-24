@@ -1,7 +1,11 @@
 """
 Run predictions for a single player/game/stat/line or a full slate (SQLite version).
+
+New bundles (LightGBM): use Tweedie mu + phi → Normal approx p_over/p_under.
+Legacy bundles (GBC sklearn Pipeline): fall back to binary classify probability.
 """
 import json
+import math
 import logging
 import pandas as pd
 from datetime import datetime
@@ -9,6 +13,7 @@ from datetime import datetime
 from db import get_conn
 from ml.features import build_feature_row, FEATURE_COLUMNS
 from ml.trainer import load_model, get_model_meta
+from ml.prob_utils import p_over, p_under
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +32,11 @@ def kelly(prob: float, odds: int, fraction: float = 1.0) -> float:
     return max(0.0, round(k * fraction, 4))
 
 
+def _is_lgbm_bundle(model) -> bool:
+    """True if model is our new LightGBM dict bundle."""
+    return isinstance(model, dict) and "tweedie" in model
+
+
 def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                    prop_line_id: int = None, store: bool = True) -> dict:
     model = load_model(stat_type)
@@ -41,13 +51,28 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         raise ValueError(f"Feature build failed: {e}")
 
     X = pd.DataFrame([feat])[FEATURE_COLUMNS].fillna(0)
-    prob_over = float(model.predict_proba(X)[0][1])
-    prob_under = 1 - prob_over
 
-    pp_implied = 0.5
-    direction  = "OVER" if prob_over >= pp_implied else "UNDER"
-    eff_prob   = prob_over if direction == "OVER" else prob_under
-    edge_pct   = round((eff_prob - pp_implied) * 100, 2)
+    if _is_lgbm_bundle(model):
+        # ── LightGBM quantile + Tweedie path ─────────────────────
+        floor_pred   = float(model["q15"].predict(X)[0])
+        median_pred  = float(model["q50"].predict(X)[0])
+        ceiling_pred = float(model["q85"].predict(X)[0])
+        mu           = float(model["tweedie"].predict(X)[0])
+        mu           = max(mu, 0.01)
+        phi          = float(model.get("phi", meta.get("phi", 2.5)))
+        sigma        = math.sqrt(max(phi * mu, 0.01))
+
+        prob_over_val  = p_over(mu, line, sigma)
+        prob_under_val = p_under(mu, line, sigma)
+    else:
+        # ── Legacy GBC path ──────────────────────────────────────
+        prob_over_val  = float(model.predict_proba(X)[0][1])
+        prob_under_val = 1 - prob_over_val
+        floor_pred = median_pred = ceiling_pred = mu = sigma = None
+
+    direction  = "OVER" if prob_over_val >= prob_under_val else "UNDER"
+    eff_prob   = prob_over_val if direction == "OVER" else prob_under_val
+    edge_pct   = round((eff_prob - 0.5) * 100, 2)
 
     if edge_pct >= 9:
         tier = "A"
@@ -68,7 +93,13 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         "game_id":         game_id,
         "stat_type":       stat_type,
         "line_score":      line,
-        "model_prob":      round(prob_over, 4),
+        "model_prob":      round(prob_over_val, 4),
+        "prob_under":      round(prob_under_val, 4),
+        "floor_pred":      round(floor_pred,    2) if floor_pred   is not None else None,
+        "median_pred":     round(median_pred,   2) if median_pred  is not None else None,
+        "ceiling_pred":    round(ceiling_pred,  2) if ceiling_pred is not None else None,
+        "mu":              round(mu,    3)          if mu    is not None else None,
+        "sigma":           round(sigma, 3)          if sigma is not None else None,
         "edge_pct":        edge_pct,
         "confidence_tier": tier,
         "model_direction": direction,
@@ -88,13 +119,16 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                   (player_id, game_id, prop_line_id, stat_type, line_score,
                    model_prob, edge_pct, confidence_tier, model_direction,
                    kelly_full, kelly_half, kelly_quarter, ev_per_unit,
-                   model_version, feature_json)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   model_version, feature_json,
+                   floor_pred, median_pred, ceiling_pred, mu, sigma)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (
                 player_id, game_id, prop_line_id, stat_type, line,
                 result["model_prob"], edge_pct, tier, direction,
                 k_full, k_half, k_quarter, ev,
                 result["model_version"], json.dumps(feat),
+                result["floor_pred"], result["median_pred"],
+                result["ceiling_pred"], result["mu"], result["sigma"],
             ))
             result["id"] = cur.lastrowid
 
@@ -118,10 +152,10 @@ def run_slate_predictions() -> list:
     for line_row in lines:
         try:
             pred = predict_single(
-                player_id  = line_row["player_id"],
-                game_id    = line_row["game_id"],
-                stat_type  = line_row["stat_type"],
-                line       = float(line_row["line_score"]),
+                player_id    = line_row["player_id"],
+                game_id      = line_row["game_id"],
+                stat_type    = line_row["stat_type"],
+                line         = float(line_row["line_score"]),
                 prop_line_id = line_row["id"],
             )
             results.append(pred)

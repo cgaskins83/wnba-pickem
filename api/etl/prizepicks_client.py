@@ -8,6 +8,7 @@ import httpx
 from datetime import datetime
 from rapidfuzz import process, fuzz
 from db import get_conn
+from etl.injury_feed import normalize_name, is_risky
 
 logger = logging.getLogger(__name__)
 
@@ -130,11 +131,20 @@ def parse_and_store_projections(data: dict) -> list:
         if not pp_player_name or not player_names:
             continue
 
-        match = process.extractOne(pp_player_name, player_names, scorer=fuzz.token_set_ratio)
+        # Normalize before fuzzy match (strips accents, suffixes like Jr./II)
+        norm_pp_name = normalize_name(pp_player_name)
+        norm_names   = {normalize_name(n): n for n in player_names}
+        match = process.extractOne(norm_pp_name, list(norm_names.keys()), scorer=fuzz.token_set_ratio)
         if not match or match[1] < 88:
             continue
 
-        player_id = db_players[match[0]]
+        db_player_name = norm_names[match[0]]
+        player_id = db_players[db_player_name]
+
+        # Skip players who are Out or Doubtful
+        if is_risky(pp_player_name):
+            logger.info(f"Skipping {pp_player_name} — injury status risky")
+            continue
 
         with get_conn() as conn:
             cur = conn.execute("""

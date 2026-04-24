@@ -166,6 +166,11 @@ CREATE TABLE IF NOT EXISTS predictions (
   model_direction   TEXT,
   model_version     TEXT,
   feature_json      TEXT,
+  floor_pred        REAL,
+  median_pred       REAL,
+  ceiling_pred      REAL,
+  mu                REAL,
+  sigma             REAL,
   created_at        TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_predictions_player ON predictions(player_id, stat_type, created_at);
@@ -309,6 +314,21 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
             "INSERT OR IGNORE INTO teams (espn_id, name, abbreviation) VALUES (?, ?, ?)",
             teams
         )
+
+    # ── Migrations: add columns to existing tables ───────────────
+    _migrations = [
+        "ALTER TABLE predictions ADD COLUMN floor_pred   REAL",
+        "ALTER TABLE predictions ADD COLUMN median_pred  REAL",
+        "ALTER TABLE predictions ADD COLUMN ceiling_pred REAL",
+        "ALTER TABLE predictions ADD COLUMN mu           REAL",
+        "ALTER TABLE predictions ADD COLUMN sigma        REAL",
+    ]
+    with get_conn() as conn:
+        for stmt in _migrations:
+            try:
+                conn.execute(stmt)
+            except Exception:
+                pass  # column already exists — safe to ignore
 
     print("[schema] Tables created / verified OK")
 

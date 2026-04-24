@@ -7,6 +7,7 @@ from collections import defaultdict
 import httpx
 from rapidfuzz import process, fuzz
 from db import get_conn
+from etl.injury_feed import normalize_name
 
 logger = logging.getLogger(__name__)
 
@@ -107,13 +108,16 @@ def ingest_odds():
                         if not player_name or not player_names:
                             continue
 
+                        # Normalize (accents, suffixes) before fuzzy match
+                        norm_name = normalize_name(player_name)
+                        norm_map  = {normalize_name(n): n for n in player_names}
                         match = process.extractOne(
-                            player_name, player_names, scorer=fuzz.token_set_ratio
+                            norm_name, list(norm_map.keys()), scorer=fuzz.token_set_ratio
                         )
                         if not match or match[1] < 85:
                             continue
 
-                        player_id = player_name_map[match[0]]
+                        player_id = player_name_map[norm_map[match[0]]]
                         line      = float(outcome.get("point", 0))
                         key       = (player_id, stat_type, game_id, line)
 

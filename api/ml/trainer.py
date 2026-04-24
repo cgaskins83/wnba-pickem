@@ -1,28 +1,76 @@
 """
-Walk-forward cross-validated GradientBoostingClassifier training (SQLite version).
-One model per stat_type. Target: will player go OVER the line?
+Walk-forward cross-validated LightGBM training (SQLite version).
+One bundle per stat_type containing 4 models:
+  q15  — quantile α=0.15 (floor)
+  q50  — quantile α=0.50 (median)
+  q85  — quantile α=0.85 (ceiling)
+  tweedie — expected count + overdispersion phi
+
+Champion/challenger: new bundle only replaces saved bundle if CV MAE improves.
+AUC gate is no longer used — regression MAE is the quality gate.
 """
 import os
 import json
 import logging
+import math
 import numpy as np
 import pandas as pd
 from datetime import datetime
-from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.model_selection import TimeSeriesSplit
-from sklearn.metrics import roc_auc_score
-from sklearn.preprocessing import StandardScaler
-from sklearn.pipeline import Pipeline
+from sklearn.metrics import mean_absolute_error
+import lightgbm as lgb
 import joblib
 
 from db import get_conn
 from ml.features import STAT_COL_MAP, FEATURE_COLUMNS, build_feature_row
 
 ARTIFACTS_DIR = os.getenv("ARTIFACTS_DIR", os.path.join(os.path.dirname(__file__), "../../data/artifacts"))
-AUC_THRESHOLD = 0.60
 os.makedirs(ARTIFACTS_DIR, exist_ok=True)
 
 logger = logging.getLogger(__name__)
+
+_LGBM_BASE = dict(
+    n_estimators=400,
+    learning_rate=0.05,
+    max_depth=5,
+    num_leaves=31,
+    min_child_samples=15,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    random_state=42,
+    n_jobs=1,
+    verbose=-1,
+)
+
+
+def _make_bundle(X: pd.DataFrame, y: pd.Series) -> dict:
+    """Train q15/q50/q85/tweedie models and estimate phi."""
+    q15 = lgb.LGBMRegressor(objective="quantile", alpha=0.15, **_LGBM_BASE)
+    q50 = lgb.LGBMRegressor(objective="quantile", alpha=0.50, **_LGBM_BASE)
+    q85 = lgb.LGBMRegressor(objective="quantile", alpha=0.85, **_LGBM_BASE)
+    tweedie = lgb.LGBMRegressor(
+        objective="tweedie", tweedie_variance_power=1.5, **_LGBM_BASE
+    )
+
+    q15.fit(X, y)
+    q50.fit(X, y)
+    q85.fit(X, y)
+    tweedie.fit(X, y)
+
+    # Estimate overdispersion phi = Var(residuals) / mean(mu)
+    mu_preds = tweedie.predict(X)
+    residuals = np.array(y) - mu_preds
+    phi = float(np.var(residuals) / max(float(np.mean(mu_preds)), 0.01))
+    phi = max(phi, 1.0)  # phi < 1 is theoretically impossible for Tweedie
+
+    return {
+        "q15":     q15,
+        "q50":     q50,
+        "q85":     q85,
+        "tweedie": tweedie,
+        "phi":     phi,
+        "features": FEATURE_COLUMNS,
+    }
 
 
 def build_training_data(stat_type: str) -> pd.DataFrame:
@@ -42,9 +90,9 @@ def build_training_data(stat_type: str) -> pd.DataFrame:
         lines = cur.fetchall()
 
         for line_row in lines:
-            pid      = line_row["player_id"]
-            gid      = line_row["game_id"]
-            line     = float(line_row["line_score"])
+            pid       = line_row["player_id"]
+            gid       = line_row["game_id"]
+            line      = float(line_row["line_score"])
             line_date = line_row["line_date"]
 
             cur.execute(f"""
@@ -57,15 +105,13 @@ def build_training_data(stat_type: str) -> pd.DataFrame:
             if not actual_row or actual_row["actual"] is None:
                 continue
 
-            y = 1 if float(actual_row["actual"]) >= line else 0
-
             try:
                 feat = build_feature_row(pid, gid, stat_type, line)
             except Exception:
                 continue
 
-            feat["target"] = y
-            feat["date"]   = line_date
+            feat["target"]   = float(actual_row["actual"])
+            feat["date"]     = line_date
             rows.append(feat)
 
     if not rows:
@@ -75,7 +121,7 @@ def build_training_data(stat_type: str) -> pd.DataFrame:
 
 
 def train_model(stat_type: str) -> dict:
-    logger.info(f"Training model for {stat_type}...")
+    logger.info(f"Training bundle for {stat_type}...")
     df = build_training_data(stat_type)
 
     if len(df) < 30:
@@ -85,50 +131,48 @@ def train_model(stat_type: str) -> dict:
     X = df[FEATURE_COLUMNS].fillna(0)
     y = df["target"]
 
+    # ── Walk-forward CV — evaluate q50 MAE ───────────────────────
     tscv = TimeSeriesSplit(n_splits=5)
-    auc_scores = []
+    mae_scores = []
     for train_idx, test_idx in tscv.split(X):
         X_tr, X_te = X.iloc[train_idx], X.iloc[test_idx]
         y_tr, y_te = y.iloc[train_idx], y.iloc[test_idx]
-        if len(y_te.unique()) < 2:
+        if len(y_te) < 5:
             continue
-        clf = Pipeline([
-            ("scaler", StandardScaler()),
-            ("gbc", GradientBoostingClassifier(
-                n_estimators=200, max_depth=4,
-                learning_rate=0.05, subsample=0.8,
-                random_state=42,
-            ))
-        ])
-        clf.fit(X_tr, y_tr)
-        proba = clf.predict_proba(X_te)[:, 1]
-        auc_scores.append(roc_auc_score(y_te, proba))
+        cv_bundle = _make_bundle(X_tr, y_tr)
+        preds = cv_bundle["q50"].predict(X_te)
+        mae_scores.append(mean_absolute_error(y_te, preds))
 
-    mean_auc = float(np.mean(auc_scores)) if auc_scores else 0.0
-    logger.info(f"{stat_type} CV AUC: {mean_auc:.4f}")
+    mean_mae = float(np.mean(mae_scores)) if mae_scores else 999.0
+    logger.info(f"{stat_type} CV MAE: {mean_mae:.4f}")
 
-    final_model = Pipeline([
-        ("scaler", StandardScaler()),
-        ("gbc", GradientBoostingClassifier(
-            n_estimators=300, max_depth=4,
-            learning_rate=0.05, subsample=0.8,
-            random_state=42,
-        ))
-    ])
-    final_model.fit(X.fillna(0), y)
+    # ── Champion/challenger gate ──────────────────────────────────
+    existing_meta = get_model_meta(stat_type)
+    champion_mae  = existing_meta.get("cv_mae") if existing_meta else None
+    if champion_mae is not None and mean_mae >= float(champion_mae):
+        logger.info(
+            f"{stat_type}: challenger MAE {mean_mae:.4f} >= champion {champion_mae:.4f}"
+            " — keeping champion"
+        )
+        return {**existing_meta, "status": "champion_retained"}
 
-    artifact_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}.joblib")
-    meta_path     = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_meta.json")
+    # ── Train final bundle on full dataset ───────────────────────
+    final_bundle = _make_bundle(X, y)
 
-    joblib.dump(final_model, artifact_path)
+    bundle_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_bundle.joblib")
+    meta_path   = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_meta.json")
+
+    joblib.dump(final_bundle, bundle_path)
+
     meta = {
-        "stat_type":       stat_type,
-        "trained_at":      datetime.utcnow().isoformat(),
-        "cv_auc":          round(mean_auc, 4),
-        "rows":            len(df),
-        "meets_threshold": mean_auc >= AUC_THRESHOLD,
-        "version":         datetime.utcnow().strftime("%Y%m%d_%H%M"),
+        "stat_type":     stat_type,
+        "trained_at":    datetime.utcnow().isoformat(),
+        "cv_mae":        round(mean_mae, 4),
+        "rows":          len(df),
+        "phi":           round(final_bundle["phi"], 4),
+        "version":       datetime.utcnow().strftime("%Y%m%d_%H%M"),
         "feature_columns": FEATURE_COLUMNS,
+        "status":        "champion",
     }
     with open(meta_path, "w") as f:
         json.dump(meta, f)
@@ -139,7 +183,7 @@ def train_model(stat_type: str) -> dict:
             INSERT INTO system_status (key, value, updated_at)
             VALUES (?, ?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        """, (f"model_{stat_type}_auc", str(round(mean_auc, 4)), now))
+        """, (f"model_{stat_type}_mae", str(round(mean_mae, 4)), now))
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)
             VALUES ('last_model_retrain', ?, ?)
@@ -161,10 +205,21 @@ def train_all() -> dict:
 
 
 def load_model(stat_type: str):
-    path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}.joblib")
-    if not os.path.exists(path):
-        return None
-    return joblib.load(path)
+    """
+    Returns the LightGBM bundle dict (new) or legacy sklearn Pipeline.
+    Returns None if no artifact exists.
+    """
+    # Prefer new bundle
+    bundle_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_bundle.joblib")
+    if os.path.exists(bundle_path):
+        return joblib.load(bundle_path)
+
+    # Fall back to old GBC artifact
+    legacy_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}.joblib")
+    if os.path.exists(legacy_path):
+        return joblib.load(legacy_path)
+
+    return None
 
 
 def get_model_meta(stat_type: str) -> dict:
