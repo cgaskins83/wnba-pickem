@@ -1,0 +1,52 @@
+"""
+WNBA Pick'em — unified FastAPI service.
+Handles backend API, ML predictions, and runs the ETL scheduler in-process.
+Start with: uvicorn main:app --host 0.0.0.0 --port $PORT
+"""
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from schema import create_tables
+from routes import players, games, predictions, prizepicks, tracker, settings, health
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Ensure schema is up-to-date on every deploy
+    create_tables()
+
+    # Start background scheduler (ETL crons)
+    from etl.scheduler import start_scheduler
+    sched = start_scheduler()
+
+    yield
+
+    sched.shutdown(wait=False)
+
+
+app = FastAPI(title="WNBA Pick'em API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(health.router,       prefix="/api")
+app.include_router(players.router,      prefix="/api")
+app.include_router(games.router,        prefix="/api")
+app.include_router(predictions.router,  prefix="/api")
+app.include_router(prizepicks.router,   prefix="/api")
+app.include_router(tracker.router,      prefix="/api")
+app.include_router(settings.router,     prefix="/api")

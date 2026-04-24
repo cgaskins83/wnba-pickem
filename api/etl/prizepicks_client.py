@@ -1,0 +1,219 @@
+"""
+PrizePicks projections pull — SQLite version.
+"""
+import os
+import json
+import logging
+import httpx
+from datetime import datetime
+from rapidfuzz import process, fuzz
+from db import get_conn
+
+logger = logging.getLogger(__name__)
+
+PP_BASE      = "https://api.prizepicks.com"
+PP_LEAGUE_ID = 7  # WNBA
+
+STAT_MAP = {
+    "Points":        "PTS",
+    "Rebounds":      "REB",
+    "Assists":       "AST",
+    "Pts+Rebs+Asts": "PRA",
+    "Steals":        "STL",
+    "Blocks":        "BLK",
+    "3-PT Made":     "3PM",
+    "Pts+Rebs":      "PR",
+    "Pts+Asts":      "PA",
+}
+
+TIER_THRESHOLDS = [
+    ("A",    9.0),
+    ("B",    5.0),
+    ("C",    3.0),
+    ("NONE", 0.0),
+]
+
+
+def _upsert_status(key: str, value: str):
+    with get_conn() as conn:
+        conn.execute("""
+            INSERT INTO system_status (key, value, updated_at)
+            VALUES (?, ?, datetime('now'))
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (key, value))
+
+
+def get_cookie() -> str:
+    cookie = os.getenv("PRIZEPICKS_COOKIE", "")
+    if not cookie:
+        with get_conn() as conn:
+            cur = conn.execute(
+                "SELECT value FROM system_status WHERE key = 'prizepicks_cookie'"
+            )
+            row = cur.fetchone()
+            if row:
+                cookie = row["value"] or ""
+    return cookie
+
+
+def fetch_projections() -> dict:
+    cookie = get_cookie()
+    if not cookie:
+        logger.error("No PrizePicks cookie configured")
+        _upsert_status("prizepicks_cookie_status", "missing")
+        return {}
+
+    headers = {
+        "Cookie":     cookie,
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+        "Accept":     "application/json",
+        "Referer":    "https://app.prizepicks.com/",
+    }
+
+    r = httpx.get(
+        f"{PP_BASE}/projections",
+        params={"league_id": PP_LEAGUE_ID, "per_page": 250, "single_stat": True},
+        headers=headers,
+        timeout=30,
+    )
+
+    if r.status_code in (401, 403):
+        logger.error("PrizePicks cookie expired")
+        _upsert_status("prizepicks_cookie_status", "expired")
+        return {}
+
+    r.raise_for_status()
+    _upsert_status("prizepicks_cookie_status", "active")
+    _upsert_status("last_pp_fetch", datetime.utcnow().isoformat())
+
+    return r.json()
+
+
+def parse_and_store_projections(data: dict) -> list:
+    if not data:
+        return []
+
+    included = {f"{i['type']}:{i['id']}": i for i in data.get("included", [])}
+
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT id, name FROM players WHERE status = 'ACTIVE'")
+        db_players   = {r["name"]: r["id"] for r in cur.fetchall()}
+    player_names = list(db_players.keys())
+
+    stored = []
+
+    for proj in data.get("data", []):
+        attrs = proj.get("attributes", {})
+        rels  = proj.get("relationships", {})
+
+        stat_type = STAT_MAP.get(attrs.get("stat_type", ""))
+        if not stat_type:
+            continue
+
+        line_score = attrs.get("line_score")
+        if line_score is None:
+            continue
+        line_score = float(line_score)
+
+        game_time_str = attrs.get("start_time")
+        game_time = (
+            datetime.fromisoformat(game_time_str.replace("Z", "+00:00")).isoformat()
+            if game_time_str else None
+        )
+
+        player_rel    = rels.get("new_player", {}).get("data", {})
+        pp_player_id  = player_rel.get("id")
+        player_inc    = included.get(f"new_player:{pp_player_id}", {})
+        pp_player_name = player_inc.get("attributes", {}).get("display_name", "")
+
+        if not pp_player_name or not player_names:
+            continue
+
+        match = process.extractOne(pp_player_name, player_names, scorer=fuzz.token_set_ratio)
+        if not match or match[1] < 88:
+            continue
+
+        player_id = db_players[match[0]]
+
+        with get_conn() as conn:
+            cur = conn.execute("""
+                INSERT INTO prizepicks_lines
+                  (player_id, prizepicks_player_id, stat_type, line_score, game_time, raw_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (player_id, pp_player_id, stat_type, line_score, game_time, json.dumps(attrs)))
+            line_id = cur.lastrowid
+
+        stored.append({
+            "line_id":   line_id,
+            "player_id": player_id,
+            "stat_type": stat_type,
+            "line":      line_score,
+            "game_time": game_time,
+        })
+
+    logger.info(f"Stored {len(stored)} PrizePicks lines")
+    return stored
+
+
+def compute_edges(stored_lines: list):
+    with get_conn() as conn:
+        cur = conn.cursor()
+
+        for item in stored_lines:
+            # Fetch most recent prediction for this player/stat near this line
+            cur.execute("""
+                SELECT model_prob, model_direction, edge_pct, confidence_tier
+                FROM predictions
+                WHERE player_id = ? AND stat_type = ?
+                  AND ABS(line_score - ?) < 0.5
+                ORDER BY created_at DESC LIMIT 1
+            """, (item["player_id"], item["stat_type"], item["line"]))
+            pred = cur.fetchone()
+            if not pred:
+                continue
+
+            model_prob   = float(pred["model_prob"])
+            direction    = "OVER" if model_prob >= 0.5 else "UNDER"
+            eff_prob     = model_prob if direction == "OVER" else (1 - model_prob)
+            edge_pct     = round((eff_prob - 0.5) * 100, 2)
+
+            tier = "NONE"
+            for tier_name, threshold in TIER_THRESHOLDS:
+                if edge_pct >= threshold:
+                    tier = tier_name
+                    break
+
+            # Resolve game_id
+            game_id = None
+            if item["game_time"]:
+                cur.execute("""
+                    SELECT g.id FROM games g
+                    JOIN players p ON p.team_id IN (g.home_team_id, g.away_team_id)
+                    WHERE p.id = ?
+                      AND date(g.game_time) = date(?)
+                    LIMIT 1
+                """, (item["player_id"], item["game_time"]))
+                game_row = cur.fetchone()
+                game_id  = game_row["id"] if game_row else None
+
+            conn.execute("""
+                INSERT INTO prizepicks_edges
+                  (prizepicks_line_id, player_id, game_id, stat_type, line_score,
+                   model_prob, implied_prob, edge_pct, tier, model_direction, game_time)
+                VALUES (?, ?, ?, ?, ?, ?, 0.5, ?, ?, ?, ?)
+            """, (
+                item["line_id"], item["player_id"], game_id,
+                item["stat_type"], item["line"],
+                model_prob, edge_pct, tier, direction, item["game_time"],
+            ))
+
+
+def run_prizepicks_fetch():
+    logger.info("Running PrizePicks fetch...")
+    data = fetch_projections()
+    if not data:
+        return
+    stored = parse_and_store_projections(data)
+    compute_edges(stored)
+    logger.info("PrizePicks fetch complete")

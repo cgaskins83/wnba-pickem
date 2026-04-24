@@ -1,112 +1,36 @@
-## Render Blueprint — WNBA Pick'em
+## Render Blueprint — WNBA Pick'em (SQLite edition)
+## 2 services, ~$14/mo
+##   API  — starter ($7/mo) — Python/FastAPI + SQLite on persistent disk
+##   UI   — free static site
+##
 ## Deploy: https://dashboard.render.com/blueprints → Connect this repo
-##
-## Service tiers:
-##   DB         — starter ($7/mo) — NEVER use free: it auto-deletes after 90 days
-##   Backend    — starter ($7/mo)
-##   ML Service — starter ($7/mo)
-##   ETL Worker — starter ($7/mo) — must be paid so APScheduler crons never sleep
-##   Frontend   — free static site
-##
-## Total: ~$28/mo
 
 services:
 
-  # ── PostgreSQL ──────────────────────────────────────────────
-  # starter plan = persistent storage, daily automated backups, no expiry.
-  # DO NOT downgrade to free — it hard-deletes the DB after 90 days.
-  # Note: databaseName and user are set in the Render dashboard after first deploy,
-  # not in the blueprint spec (Render doesn't support those fields in render.yaml).
-  - type: pserv
-    name: wnba-pickem-db
-    plan: starter
-
-  # ── Backend (Node/Express) ──────────────────────────────────
+  # ── API (FastAPI + ETL scheduler + ML) ──────────────────────
   - type: web
-    name: wnba-pickem-backend
-    runtime: node
-    plan: starter
-    rootDir: backend
-    buildCommand: npm install
-    startCommand: node src/index.js
-    healthCheckPath: /api/health
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: PORT
-        value: "3001"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: wnba-pickem-db
-          property: connectionString
-      - key: ML_SERVICE_URL
-        fromService:
-          name: wnba-pickem-ml
-          type: web
-          property: hostport
-      - key: JWT_SECRET
-        generateValue: true
-      - key: FRONTEND_URL
-        fromService:
-          name: wnba-pickem-frontend
-          type: web
-          property: host
-
-  # ── ML Service (FastAPI) ────────────────────────────────────
-  - type: web
-    name: wnba-pickem-ml
+    name: wnba-pickem-api
     runtime: python
     plan: starter
-    rootDir: ml-service
+    rootDir: api
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
+    startCommand: bash ../start.sh
+    healthCheckPath: /api/health
     disk:
-      name: model-artifacts
-      mountPath: /app/artifacts
-      sizeGB: 1
+      name: wnba-data
+      mountPath: /data
+      sizeGB: 10        # SQLite DB (~100 MB) + model artifacts + weekly backups
     envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: wnba-pickem-db
-          property: connectionString
+      - key: DB_PATH
+        value: /data/wnba_pickem.db
       - key: ARTIFACTS_DIR
-        value: /app/artifacts
-
-  # ── ETL Scheduler (background worker) ──────────────────────
-  - type: worker
-    name: wnba-pickem-etl
-    runtime: python
-    plan: starter       # workers must be paid — free workers sleep and miss cron jobs
-    rootDir: etl
-    buildCommand: pip install -r requirements.txt && apt-get install -y postgresql-client
-    startCommand: python scheduler.py
-    disk:
-      name: etl-backups
-      mountPath: /app/backups
-      sizeGB: 5          # weekly compressed pg_dumps — ~50–200 MB each
-    envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: wnba-pickem-db
-          property: connectionString
-      - key: ML_SERVICE_URL
-        fromService:
-          name: wnba-pickem-ml
-          type: web
-          property: hostport
+        value: /data/artifacts
+      - key: BACKUP_DIR
+        value: /data/backups
       - key: THE_ODDS_API_KEY
         sync: false       # set manually in Render dashboard
       - key: PRIZEPICKS_COOKIE
         sync: false       # updated daily via Settings page
-      - key: RENDER_API_KEY
-        sync: false
-      - key: RENDER_SERVICE_ID
-        sync: false
-      - key: COOKIE_REFRESH_ALERT_EMAIL
-        sync: false
-      - key: BACKUP_DIR
-        value: /app/backups
 
   # ── Frontend (static site) ──────────────────────────────────
   - type: web
@@ -127,6 +51,6 @@ services:
     envVars:
       - key: VITE_API_URL
         fromService:
-          name: wnba-pickem-backend
+          name: wnba-pickem-api
           type: web
           property: host

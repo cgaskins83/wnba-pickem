@@ -1,5 +1,5 @@
-// In dev: proxied via Vite to localhost:3001 (see vite.config.js)
-// In production (Render static site): VITE_API_URL = https://wnba-pickem-backend.onrender.com
+// In dev: proxied via Vite to localhost:8000 (see vite.config.js)
+// In production (Render static site): VITE_API_URL = https://wnba-pickem-api.onrender.com
 const BASE = import.meta.env.VITE_API_URL || ''
 
 async function req(path, options = {}) {
@@ -9,51 +9,47 @@ async function req(path, options = {}) {
   })
   if (!r.ok) {
     const body = await r.json().catch(() => ({}))
-    throw new Error(body.error || `HTTP ${r.status}`)
+    throw new Error(body.detail || body.error || `HTTP ${r.status}`)
   }
   return r.json()
 }
 
 export const api = {
-  // Board
+  // Board / Predictions
   getPredictions: (params = {}) => req(`/api/predictions?${new URLSearchParams(params)}`),
-  runSlate: () => req('/api/predictions/run-slate', { method: 'POST' }),
+  runSlate:       () => req('/api/predictions/run-slate', { method: 'POST' }),
+  getModels:      () => req('/api/models'),
+  trainSync:      () => req('/api/train-sync', { method: 'POST' }),
 
   // PrizePicks
-  getPPBoard: (params = {}) => req(`/api/prizepicks/board?${new URLSearchParams(params)}`),
-  getPPStatus: () => req('/api/prizepicks/status'),
+  getPPEdges:   (params = {}) => req(`/api/prizepicks/edges?${new URLSearchParams(params)}`),
+  getPPStatus:  () => req('/api/prizepicks/cookie-status'),
   updateCookie: (cookie) => req('/api/prizepicks/cookie', {
     method: 'POST',
     body: JSON.stringify({ cookie }),
   }),
+  fetchPrizePicks: () => req('/api/prizepicks/fetch', { method: 'POST' }),
 
   // Players
-  getPlayers: (params = {}) => req(`/api/players?${new URLSearchParams(params)}`),
-  getPlayer: (id) => req(`/api/players/${id}`),
-  getPlayerLogs: (id, stat, n = 10) => req(`/api/players/${id}/logs?stat=${stat}&n=${n}`),
+  getPlayers:    (params = {}) => req(`/api/players?${new URLSearchParams(params)}`),
+  getPlayer:     (id) => req(`/api/players/${id}`),
+  getPlayerLogs: (id, limit = 20) => req(`/api/players/${id}/logs?limit=${limit}`),
+  getPlayerRolling: (id) => req(`/api/players/${id}/rolling`),
 
   // Games
   getTodayGames: () => req('/api/games/today'),
-  getSchedule: (days = 7) => req(`/api/games/schedule?days=${days}`),
-  getModelHealth: () => req('/api/games/model-health'),
+  getGames:      (days = 7) => req(`/api/games?days=${days}`),
 
   // Tracker
   getTrackerSummary: () => req('/api/tracker/summary'),
-  getAutoPicks: (params = {}) => req(`/api/tracker/auto?${new URLSearchParams(params)}`),
-  getManualPicks: () => req('/api/tracker/manual'),
-  addManualPick: (body) => req('/api/tracker/manual', { method: 'POST', body: JSON.stringify(body) }),
-  settleManualPick: (id, actual_stat) => req(`/api/tracker/manual/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ actual_stat }),
-  }),
-  getCalibration: () => req('/api/tracker/calibration'),
-  getPnL: () => req('/api/tracker/pnl'),
+  getPickResults:    (params = {}) => req(`/api/tracker/results?${new URLSearchParams(params)}`),
+  getCLVReport:      () => req('/api/tracker/clv'),
 
   // Settings
-  getSettings: () => req('/api/settings'),
-  updateSettings: (body) => req('/api/settings', { method: 'PUT', body: JSON.stringify(body) }),
+  getSettings:    () => req('/api/settings'),
+  updateSettings: (body) => req('/api/settings', { method: 'PATCH', body: JSON.stringify(body) }),
+  getStatus:      () => req('/api/status'),
 
   // Health
   getHealth: () => req('/api/health'),
-  getCoverage: () => req('/api/health/coverage'),
 }

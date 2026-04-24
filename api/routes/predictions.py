@@ -1,0 +1,121 @@
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
+from pydantic import BaseModel
+from db import get_conn
+
+router = APIRouter()
+
+
+class PredictRequest(BaseModel):
+    player_id: int
+    game_id: int
+    stat_type: str
+    line_score: float
+    prop_line_id: Optional[int] = None
+    store: bool = True
+
+
+@router.get("/predictions")
+def list_predictions(
+    tier: str = Query(None),
+    stat_type: str = Query(None),
+    game_id: int = Query(None),
+    limit: int = Query(50, le=200),
+):
+    with get_conn() as conn:
+        cur = conn.cursor()
+        conditions = ["pred.confidence_tier != 'NONE'"]
+        params = []
+
+        if tier:
+            conditions.append("pred.confidence_tier = ?")
+            params.append(tier.upper())
+        if stat_type:
+            conditions.append("pred.stat_type = ?")
+            params.append(stat_type.upper())
+        if game_id:
+            conditions.append("pred.game_id = ?")
+            params.append(game_id)
+
+        where = " AND ".join(conditions)
+        params.append(limit)
+
+        cur.execute(f"""
+            SELECT pred.id, pred.stat_type, pred.line_score, pred.model_prob,
+                   pred.edge_pct, pred.confidence_tier, pred.model_direction,
+                   pred.kelly_half, pred.ev_per_unit, pred.created_at,
+                   p.name AS player_name,
+                   g.game_time,
+                   ht.abbreviation AS home_abbr,
+                   at2.abbreviation AS away_abbr
+            FROM predictions pred
+            JOIN players p   ON p.id   = pred.player_id
+            JOIN games g     ON g.id   = pred.game_id
+            JOIN teams ht    ON ht.id  = g.home_team_id
+            JOIN teams at2   ON at2.id = g.away_team_id
+            WHERE {where}
+            ORDER BY pred.edge_pct DESC, pred.created_at DESC
+            LIMIT ?
+        """, params)
+        rows = cur.fetchall()
+
+    return [dict(r) for r in rows]
+
+
+@router.post("/predictions/predict")
+def predict(req: PredictRequest):
+    from ml.predictor import predict_single
+    try:
+        result = predict_single(
+            player_id=req.player_id,
+            game_id=req.game_id,
+            stat_type=req.stat_type.upper(),
+            line=req.line_score,
+            prop_line_id=req.prop_line_id,
+            store=req.store,
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/predictions/run-slate")
+def run_slate(background_tasks: BackgroundTasks):
+    from ml.predictor import run_slate_predictions
+    background_tasks.add_task(run_slate_predictions)
+    return {"status": "started"}
+
+
+@router.post("/predictions/run-slate-sync")
+def run_slate_sync():
+    from ml.predictor import run_slate_predictions
+    try:
+        results = run_slate_predictions()
+        return {"status": "complete", "predictions": len(results)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/models")
+def model_status():
+    from ml.trainer import get_model_meta, STAT_COL_MAP
+    return {st: get_model_meta(st) for st in STAT_COL_MAP}
+
+
+@router.post("/train")
+def train_sync(background_tasks: BackgroundTasks):
+    from ml.trainer import train_all
+    background_tasks.add_task(train_all)
+    return {"status": "started"}
+
+
+@router.post("/train-sync")
+def train_sync_blocking():
+    from ml.trainer import train_all
+    try:
+        results = train_all()
+        return results
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

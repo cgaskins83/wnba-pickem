@@ -1,0 +1,94 @@
+from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
+from pydantic import BaseModel
+from db import get_conn
+
+router = APIRouter()
+
+
+@router.get("/prizepicks/edges")
+def get_edges(
+    tier: str = Query(None),
+    stat_type: str = Query(None),
+    limit: int = Query(50, le=200),
+):
+    with get_conn() as conn:
+        cur = conn.cursor()
+        conditions = ["pe.tier != 'NONE'"]
+        params = []
+
+        if tier:
+            conditions.append("pe.tier = ?")
+            params.append(tier.upper())
+        if stat_type:
+            conditions.append("pe.stat_type = ?")
+            params.append(stat_type.upper())
+
+        where = " AND ".join(conditions)
+        params.append(limit)
+
+        cur.execute(f"""
+            SELECT pe.id, pe.stat_type, pe.line_score, pe.model_prob,
+                   pe.edge_pct, pe.tier, pe.model_direction, pe.game_time,
+                   pe.created_at,
+                   p.name AS player_name,
+                   t.abbreviation AS team_abbr
+            FROM prizepicks_edges pe
+            JOIN players p ON p.id = pe.player_id
+            JOIN teams t   ON t.id = p.team_id
+            WHERE {where}
+            ORDER BY
+              CASE pe.tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END,
+              pe.edge_pct DESC
+            LIMIT ?
+        """, params)
+        rows = cur.fetchall()
+
+    return [dict(r) for r in rows]
+
+
+@router.post("/prizepicks/fetch")
+def fetch_prizepicks(background_tasks: BackgroundTasks):
+    from etl.prizepicks_client import run_prizepicks_fetch
+    background_tasks.add_task(run_prizepicks_fetch)
+    return {"status": "started"}
+
+
+@router.post("/prizepicks/fetch-sync")
+def fetch_prizepicks_sync():
+    from etl.prizepicks_client import run_prizepicks_fetch
+    try:
+        run_prizepicks_fetch()
+        return {"status": "complete"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class CookieUpdate(BaseModel):
+    cookie: str
+
+
+@router.post("/prizepicks/cookie")
+def update_cookie(body: CookieUpdate):
+    if not body.cookie:
+        raise HTTPException(status_code=400, detail="Cookie required")
+    with get_conn() as conn:
+        conn.execute("""
+            INSERT INTO system_status (key, value, updated_at)
+            VALUES ('prizepicks_cookie', ?, datetime('now'))
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, (body.cookie,))
+        conn.execute("""
+            INSERT INTO system_status (key, value, updated_at)
+            VALUES ('prizepicks_cookie_status', 'active', datetime('now'))
+            ON CONFLICT(key) DO UPDATE SET value = 'active', updated_at = excluded.updated_at
+        """)
+    return {"status": "saved"}
+
+
+@router.get("/prizepicks/cookie-status")
+def cookie_status():
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT value FROM system_status WHERE key = 'prizepicks_cookie_status'")
+        row = cur.fetchone()
+    return {"status": row["value"] if row else "unknown"}

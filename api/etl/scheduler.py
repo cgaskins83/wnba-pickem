@@ -1,0 +1,184 @@
+"""
+Background scheduler — runs as part of the FastAPI lifespan.
+All ETL crons run in-process alongside the API server.
+"""
+import logging
+import os
+from datetime import datetime
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+logger = logging.getLogger(__name__)
+
+
+# ── Scheduled job functions ───────────────────────────────────────────────────
+
+def nightly_etl():
+    from etl.espn_client import ingest_last_n_days
+    from etl.rolling_stats import refresh_all_rolling
+    from etl.defense_ratings import refresh_defense_ratings
+    logger.info("Starting nightly ETL")
+    ingest_last_n_days(n=2)
+    refresh_all_rolling()
+    refresh_defense_ratings()
+    logger.info("Nightly ETL complete")
+
+
+def prizepicks_morning():
+    from etl.prizepicks_client import run_prizepicks_fetch
+    logger.info("9am PrizePicks fetch")
+    run_prizepicks_fetch()
+
+
+def prizepicks_midday():
+    from etl.prizepicks_client import run_prizepicks_fetch
+    logger.info("12pm PrizePicks fetch")
+    run_prizepicks_fetch()
+
+
+def nightly_reconcile():
+    from etl.results_reconciler import reconcile_date
+    logger.info("Running results reconciliation")
+    reconcile_date()
+
+
+def odds_ingest():
+    from etl.odds_client import ingest_odds
+    logger.info("Running odds ingest")
+    try:
+        ingest_odds()
+    except Exception as e:
+        logger.warning(f"Odds ingest skipped: {e}")
+
+
+def weekly_retrain():
+    logger.info("Weekly model retrain")
+    from ml.trainer import train_all
+    from ml.predictor import run_slate_predictions
+    train_all()
+    run_slate_predictions()
+
+
+def weekly_backup():
+    """SQLite backup — copy the DB file to /data/backups/."""
+    from db import DB_PATH
+    backup_dir = os.getenv("BACKUP_DIR", "/data/backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    ts       = datetime.utcnow().strftime("%Y%m%d_%H%M")
+    out_path = os.path.join(backup_dir, f"wnba_pickem_{ts}.db")
+
+    try:
+        import shutil
+        shutil.copy2(DB_PATH, out_path)
+        size_mb = os.path.getsize(out_path) / 1_048_576
+        logger.info(f"Backup written: {out_path} ({size_mb:.1f} MB)")
+    except Exception as e:
+        logger.error(f"Backup failed: {e}")
+        return
+
+    # Keep last 4 backups
+    try:
+        files = sorted(f for f in os.listdir(backup_dir) if f.endswith(".db"))
+        for old in files[:-4]:
+            os.remove(os.path.join(backup_dir, old))
+            logger.info(f"Pruned old backup: {old}")
+    except Exception as e:
+        logger.warning(f"Backup pruning error: {e}")
+
+
+# ── Boot pipeline ─────────────────────────────────────────────────────────────
+
+def initial_historical_load():
+    """
+    Runs once on first deploy (or after a restart mid-load).
+    Uses ingestion_progress row count as resume checkpoint.
+    """
+    from db import get_conn
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) AS n FROM ingestion_progress")
+        ingested_dates = cur.fetchone()["n"]
+        cur.execute("SELECT COUNT(*) AS n FROM player_logs")
+        log_count = cur.fetchone()["n"]
+
+    COMPLETE_THRESHOLD = 400  # 4 full WNBA seasons
+    already_complete   = ingested_dates >= COMPLETE_THRESHOLD
+
+    if already_complete:
+        logger.info(f"Historical data complete: {ingested_dates} dates, {log_count} rows")
+    else:
+        logger.info(
+            f"Starting historical load — {ingested_dates} dates done, {log_count} rows. "
+            f"This takes 30–45 min on first run."
+        )
+        from etl.espn_client import ingest_three_seasons
+        ingest_three_seasons(throttle=0.3)
+
+        try:
+            from etl.odds_client import ingest_odds
+            ingest_odds()
+        except Exception as e:
+            logger.warning(f"Odds ingest skipped (no key?): {e}")
+
+    logger.info("Refreshing rolling stats...")
+    from etl.rolling_stats import refresh_all_rolling
+    refresh_all_rolling()
+
+    logger.info("Refreshing defense ratings...")
+    from etl.defense_ratings import refresh_defense_ratings
+    refresh_defense_ratings()
+
+    # Train models
+    from ml.trainer import train_all, get_model_meta, STAT_COL_MAP
+    models_ready = any(
+        get_model_meta(st).get("cv_auc") for st in STAT_COL_MAP
+    )
+    if not models_ready or not already_complete:
+        logger.info("Training ML models...")
+        train_all()
+    else:
+        logger.info("Models already trained — skipping training")
+
+    # Score today's slate
+    try:
+        from ml.predictor import run_slate_predictions
+        run_slate_predictions()
+    except Exception as e:
+        logger.warning(f"Slate predictions skipped: {e}")
+
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) AS n FROM player_logs")
+        final = cur.fetchone()["n"]
+    logger.info(f"Boot complete — {final} player-game rows")
+
+
+# ── Entry point ───────────────────────────────────────────────────────────────
+
+def start_scheduler() -> BackgroundScheduler:
+    scheduler = BackgroundScheduler(timezone="America/New_York")
+
+    scheduler.add_job(nightly_etl,        CronTrigger(hour=2,  minute=0),  id="nightly_etl",       replace_existing=True)
+    scheduler.add_job(nightly_reconcile,  CronTrigger(hour=2,  minute=30), id="nightly_reconcile", replace_existing=True)
+    scheduler.add_job(prizepicks_morning, CronTrigger(hour=9,  minute=0),  id="pp_morning",         replace_existing=True)
+    scheduler.add_job(prizepicks_midday,  CronTrigger(hour=12, minute=0),  id="pp_midday",          replace_existing=True)
+    scheduler.add_job(odds_ingest,        CronTrigger(hour=8,  minute=30), id="odds_ingest",        replace_existing=True)
+    scheduler.add_job(weekly_retrain,     CronTrigger(day_of_week="mon", hour=4,  minute=0), id="weekly_retrain",  replace_existing=True)
+    scheduler.add_job(weekly_backup,      CronTrigger(day_of_week="sun", hour=3,  minute=0), id="weekly_backup",   replace_existing=True)
+
+    scheduler.start()
+    logger.info("Background scheduler started")
+
+    # Run boot pipeline in a one-shot job so it doesn't block startup
+    import threading
+    t = threading.Thread(target=_boot_pipeline, daemon=True)
+    t.start()
+
+    return scheduler
+
+
+def _boot_pipeline():
+    try:
+        initial_historical_load()
+    except Exception as e:
+        logger.error(f"Boot pipeline error: {e}", exc_info=True)
