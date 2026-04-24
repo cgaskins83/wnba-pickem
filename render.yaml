@@ -50,7 +50,4 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_URL
-        fromService:
-          name: wnba-pickem-api
-          type: web
-          property: hostURL
+        value: https://wnba-pickem-api.onrender.com
