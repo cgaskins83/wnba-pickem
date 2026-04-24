@@ -11,7 +11,6 @@ STAT_COL_MAP = {
     "AST": "assists",
     "STL": "steals",
     "BLK": "blocks",
-    "3PM": "threes_made",
     "PRA": "pra",
     "PR":  "pr",
     "PA":  "pa",
@@ -29,7 +28,6 @@ RANK_MAP = {
     "PR":  "opp_pts_rank", "PA":  "opp_pts_rank",
     "REB": "opp_reb_rank",
     "AST": "opp_ast_rank",
-    "3PM": "opp_3pm_rank",
     "STL": "opp_pts_rank",
     "BLK": "opp_pts_rank",
 }
