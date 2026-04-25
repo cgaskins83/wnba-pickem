@@ -54,6 +54,13 @@ def get_cookie() -> str:
             row = cur.fetchone()
             if row:
                 cookie = row["value"] or ""
+
+    # Strip accidental prefixes like "cookie\n" or "cookie: " that get pasted in
+    cookie = cookie.strip()
+    for prefix in ("cookie:", "cookie\n", "cookie "):
+        if cookie.lower().startswith(prefix):
+            cookie = cookie[len(prefix):].strip()
+
     return cookie
 
 
