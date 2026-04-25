@@ -59,21 +59,25 @@ def get_cookie() -> str:
 
 def fetch_projections() -> dict:
     cookie = get_cookie()
-    if not cookie:
-        logger.error("No PrizePicks cookie configured")
-        _upsert_status("prizepicks_cookie_status", "missing")
-        return {}
 
     headers = {
-        "Cookie":     cookie,
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
-        "Accept":     "application/json",
-        "Referer":    "https://app.prizepicks.com/",
+        "User-Agent":    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+        "Accept":        "application/json",
+        "Content-Type":  "application/json",
+        "Referer":       "https://app.prizepicks.com/",
+        "Origin":        "https://app.prizepicks.com",
+        "X-Device-ID":   "892c3dc6-1007-4921-ad8a-02a61db5e29c",
+        "X-Device-Info": "anonymousId=,name=,os=mac,osVersion=10.15.7,platform=web,appVersion=,gameMode=prizepools,stateCode=CA",
+        "DNT":           "1",
     }
+    # Add cookie if it looks like an actual cookie string (not a curl command)
+    if cookie and not cookie.strip().startswith("curl"):
+        headers["Cookie"] = cookie
 
     r = httpx.get(
         f"{PP_BASE}/projections",
-        params={"league_id": PP_LEAGUE_ID, "per_page": 250, "single_stat": True},
+        params={"league_id": PP_LEAGUE_ID, "per_page": 250, "single_stat": True,
+                "in_game": True, "state_code": "CA", "game_mode": "prizepools"},
         headers=headers,
         timeout=30,
     )
