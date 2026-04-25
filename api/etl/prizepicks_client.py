@@ -157,12 +157,15 @@ def parse_and_store_projections(data: dict) -> list:
             logger.info(f"Skipping {pp_player_name} — injury status risky")
             continue
 
+        # goblin = OVER only, demon = UNDER only, standard = either
+        odds_type = attrs.get("odds_type", "standard") or "standard"
+
         with get_conn() as conn:
             cur = conn.execute("""
                 INSERT INTO prizepicks_lines
-                  (player_id, prizepicks_player_id, stat_type, line_score, game_time, raw_json)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (player_id, pp_player_id, stat_type, line_score, game_time, json.dumps(attrs)))
+                  (player_id, prizepicks_player_id, stat_type, line_score, game_time, raw_json, odds_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (player_id, pp_player_id, stat_type, line_score, game_time, json.dumps(attrs), odds_type))
             line_id = cur.lastrowid
 
         stored.append({
@@ -171,6 +174,7 @@ def parse_and_store_projections(data: dict) -> list:
             "stat_type": stat_type,
             "line":      line_score,
             "game_time": game_time,
+            "odds_type": odds_type,
         })
 
     logger.info(f"Stored {len(stored)} PrizePicks lines")
@@ -211,15 +215,26 @@ def compute_edges(stored_lines: list):
             continue
 
         model_prob = float(pred["model_prob"])
-        direction  = pred.get("model_direction", "OVER" if model_prob >= 0.5 else "UNDER")
-        eff_prob   = model_prob if direction == "OVER" else (1 - model_prob)
-        edge_pct   = round((eff_prob - 0.5) * 100, 2)
+        odds_type  = item.get("odds_type", "standard")
 
+        # Force direction for demon/goblin picks
+        if odds_type == "goblin":
+            direction = "OVER"
+        elif odds_type == "demon":
+            direction = "UNDER"
+        else:
+            direction = "OVER" if model_prob >= 0.5 else "UNDER"
+
+        eff_prob = model_prob if direction == "OVER" else (1 - model_prob)
+        edge_pct = round((eff_prob - 0.5) * 100, 2)
+
+        # If forced direction has no edge, don't recommend it
         tier = "NONE"
-        for tier_name, threshold in TIER_THRESHOLDS:
-            if edge_pct >= threshold:
-                tier = tier_name
-                break
+        if edge_pct > 0:
+            for tier_name, threshold in TIER_THRESHOLDS:
+                if edge_pct >= threshold:
+                    tier = tier_name
+                    break
 
         with get_conn() as conn:
             conn.execute("""
