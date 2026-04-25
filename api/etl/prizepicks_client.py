@@ -178,46 +178,50 @@ def parse_and_store_projections(data: dict) -> list:
 
 
 def compute_edges(stored_lines: list):
-    with get_conn() as conn:
-        cur = conn.cursor()
+    from ml.predictor import predict_single
 
-        for item in stored_lines:
-            # Fetch most recent prediction for this player/stat near this line
-            cur.execute("""
-                SELECT model_prob, model_direction, edge_pct, confidence_tier
-                FROM predictions
-                WHERE player_id = ? AND stat_type = ?
-                  AND ABS(line_score - ?) < 0.5
-                ORDER BY created_at DESC LIMIT 1
-            """, (item["player_id"], item["stat_type"], item["line"]))
-            pred = cur.fetchone()
-            if not pred:
-                continue
-
-            model_prob   = float(pred["model_prob"])
-            direction    = "OVER" if model_prob >= 0.5 else "UNDER"
-            eff_prob     = model_prob if direction == "OVER" else (1 - model_prob)
-            edge_pct     = round((eff_prob - 0.5) * 100, 2)
-
-            tier = "NONE"
-            for tier_name, threshold in TIER_THRESHOLDS:
-                if edge_pct >= threshold:
-                    tier = tier_name
-                    break
-
-            # Resolve game_id
-            game_id = None
+    for item in stored_lines:
+        # Resolve game_id from game_time + player's team
+        game_id = None
+        with get_conn() as conn:
             if item["game_time"]:
-                cur.execute("""
+                row = conn.execute("""
                     SELECT g.id FROM games g
                     JOIN players p ON p.team_id IN (g.home_team_id, g.away_team_id)
                     WHERE p.id = ?
                       AND date(g.game_time) = date(?)
                     LIMIT 1
-                """, (item["player_id"], item["game_time"]))
-                game_row = cur.fetchone()
-                game_id  = game_row["id"] if game_row else None
+                """, (item["player_id"], item["game_time"])).fetchone()
+                game_id = row["id"] if row else None
 
+        if not game_id:
+            logger.debug(f"No game found for player {item['player_id']} at {item['game_time']}")
+            continue
+
+        try:
+            pred = predict_single(
+                player_id    = item["player_id"],
+                game_id      = game_id,
+                stat_type    = item["stat_type"],
+                line         = item["line"],
+                store        = True,
+            )
+        except Exception as e:
+            logger.warning(f"Prediction failed for {item['player_id']} {item['stat_type']}: {e}")
+            continue
+
+        model_prob = float(pred["model_prob"])
+        direction  = pred.get("model_direction", "OVER" if model_prob >= 0.5 else "UNDER")
+        eff_prob   = model_prob if direction == "OVER" else (1 - model_prob)
+        edge_pct   = round((eff_prob - 0.5) * 100, 2)
+
+        tier = "NONE"
+        for tier_name, threshold in TIER_THRESHOLDS:
+            if edge_pct >= threshold:
+                tier = tier_name
+                break
+
+        with get_conn() as conn:
             conn.execute("""
                 INSERT INTO prizepicks_edges
                   (prizepicks_line_id, player_id, game_id, stat_type, line_score,
