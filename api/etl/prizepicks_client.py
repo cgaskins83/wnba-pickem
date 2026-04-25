@@ -13,7 +13,7 @@ from etl.injury_feed import normalize_name, is_risky
 logger = logging.getLogger(__name__)
 
 PP_BASE      = "https://api.prizepicks.com"
-PP_LEAGUE_ID = 7  # WNBA
+PP_LEAGUE_ID = 3  # WNBA
 
 STAT_MAP = {
     "Points":        "PTS",
