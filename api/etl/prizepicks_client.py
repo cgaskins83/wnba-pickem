@@ -109,7 +109,9 @@ def parse_and_store_projections(data: dict) -> list:
 
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT id, name FROM players WHERE status = 'ACTIVE'")
+        # Include NULL status as fallback — roster sync sets ACTIVE but
+        # historical players loaded before sync may still be NULL
+        cur.execute("SELECT id, name FROM players WHERE status = 'ACTIVE' OR status IS NULL")
         db_players   = {r["name"]: r["id"] for r in cur.fetchall()}
     player_names = list(db_players.keys())
 
@@ -194,8 +196,9 @@ def compute_edges(stored_lines: list):
                     JOIN players p ON p.team_id IN (g.home_team_id, g.away_team_id)
                     WHERE p.id = ?
                       AND date(g.game_time) = date(?)
+                      AND strftime('%Y', g.game_time) = strftime('%Y', ?)
                     LIMIT 1
-                """, (item["player_id"], item["game_time"])).fetchone()
+                """, (item["player_id"], item["game_time"], item["game_time"])).fetchone()
                 game_id = row["id"] if row else None
 
         if not game_id:
