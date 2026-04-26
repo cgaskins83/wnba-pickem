@@ -63,42 +63,43 @@ def fetch_underdog_sync():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-class TokenUpdate(BaseModel):
-    token: str
+class CookieUpdate(BaseModel):
+    cookie: str
 
 
-@router.post("/underdog/token")
-def update_token(body: TokenUpdate):
-    if not body.token:
-        raise HTTPException(status_code=400, detail="Token required")
+@router.post("/underdog/cookie")
+def update_cookie(body: CookieUpdate):
+    if not body.cookie:
+        raise HTTPException(status_code=400, detail="Cookie required")
 
-    token = body.token.strip()
-    # Strip pasted prefixes
-    for prefix in ("authorization: bearer ", "authorization:bearer ", "bearer "):
-        if token.lower().startswith(prefix):
-            token = token[len(prefix):].strip()
+    cookie = body.cookie.strip()
+    for prefix in ("cookie:", "cookie\n", "cookie "):
+        if cookie.lower().startswith(prefix):
+            cookie = cookie[len(prefix):].strip()
 
     with get_conn() as conn:
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)
-            VALUES ('underdog_token', ?, datetime('now'))
+            VALUES ('underdog_cookie', ?, datetime('now'))
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        """, (token,))
+        """, (cookie,))
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)
-            VALUES ('underdog_token_status', 'active', datetime('now'))
+            VALUES ('underdog_cookie_status', 'active', datetime('now'))
             ON CONFLICT(key) DO UPDATE SET value = 'active', updated_at = excluded.updated_at
         """)
     return {"status": "saved"}
 
 
-@router.get("/underdog/token-status")
-def token_status():
+@router.get("/underdog/cookie-status")
+def cookie_status():
     with get_conn() as conn:
         cur = conn.cursor()
         cur.execute("""
             SELECT key, value FROM system_status
-            WHERE key IN ('underdog_token_status', 'last_ud_fetch')
+            WHERE key IN ('underdog_cookie_status', 'last_ud_fetch')
         """)
         rows = {r["key"]: r["value"] for r in cur.fetchall()}
+    if "underdog_cookie_status" not in rows:
+        rows["underdog_cookie_status"] = None
     return rows

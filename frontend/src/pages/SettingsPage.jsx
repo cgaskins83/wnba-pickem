@@ -14,9 +14,9 @@ export default function SettingsPage() {
   const [cookie, setCookie] = useState('')
   const [showCookie, setShowCookie] = useState(false)
   const [cookieSaved, setCookieSaved] = useState(false)
-  const [udToken, setUdToken] = useState('')
-  const [showUdToken, setShowUdToken] = useState(false)
-  const [udTokenSaved, setUdTokenSaved] = useState(false)
+  const [udCookie, setUdCookie] = useState('')
+  const [showUdCookie, setShowUdCookie] = useState(false)
+  const [udCookieSaved, setUdCookieSaved] = useState(false)
 
   useEffect(() => {
     if (settings) setForm({
@@ -40,18 +40,18 @@ export default function SettingsPage() {
     },
   })
 
-  const saveUdToken = useMutation({
-    mutationFn: () => api.updateUDToken(udToken),
+  const saveUdCookie = useMutation({
+    mutationFn: () => api.updateUDCookie(udCookie),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ud-status'] })
-      setUdTokenSaved(true)
-      setTimeout(() => setUdTokenSaved(false), 3000)
+      setUdCookieSaved(true)
+      setTimeout(() => setUdCookieSaved(false), 3000)
     },
   })
 
   const cookieStatus = ppStatus?.['prizepicks_cookie_status']?.value
   const lastFetch = ppStatus?.['last_pp_fetch']?.value
-  const udTokenStatus = udStatus?.underdog_token_status
+  const udCookieStatus = udStatus?.underdog_cookie_status
   const lastUdFetch = udStatus?.last_ud_fetch
 
   return (
@@ -174,21 +174,21 @@ export default function SettingsPage() {
         {saveCookie.isError && <p className="text-xs text-red-400">{saveCookie.error?.message}</p>}
       </div>
 
-      {/* Underdog Fantasy Token */}
+      {/* Underdog Fantasy Cookie */}
       <div className="card space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">Underdog Fantasy Token</h2>
-          {udTokenStatus === 'active' && (
+          <h2 className="text-base font-semibold text-white">Underdog Fantasy Cookie</h2>
+          {udCookieStatus === 'active' && (
             <span className="flex items-center gap-1.5 text-xs text-emerald-400">
               <CheckCircle size={12} /> Active
             </span>
           )}
-          {udTokenStatus === 'expired' && (
+          {udCookieStatus === 'expired' && (
             <span className="flex items-center gap-1.5 text-xs text-red-400">
               <AlertTriangle size={12} /> Expired — refresh required
             </span>
           )}
-          {udTokenStatus === 'missing' && (
+          {(!udCookieStatus || udCookieStatus === 'missing') && (
             <span className="flex items-center gap-1.5 text-xs text-amber-400">
               <AlertTriangle size={12} /> Not set
             </span>
@@ -196,9 +196,8 @@ export default function SettingsPage() {
         </div>
 
         <p className="text-xs text-gray-500">
-          Open Underdog Fantasy in your browser → DevTools → Network → any request → copy the{' '}
-          <code className="text-gray-300">authorization</code> header value (the part after "Bearer ").
-          Token expires in ~10 min — refresh right before fetching.
+          Open Underdog Fantasy in your browser → DevTools → Application → Cookies → copy the full cookie string.
+          Cookies last days/weeks — paste once and you're good.
         </p>
 
         {lastUdFetch && (
@@ -206,35 +205,35 @@ export default function SettingsPage() {
         )}
 
         <div className="space-y-1">
-          <label className="text-sm text-gray-400">Bearer Token</label>
+          <label className="text-sm text-gray-400">Cookie String</label>
           <div className="relative">
             <textarea
               className="input w-full font-mono text-xs h-24 resize-none pr-10"
-              placeholder="Paste Bearer token here..."
-              value={showUdToken ? udToken : udToken.replace(/./g, '•')}
-              onChange={e => setUdToken(e.target.value)}
-              onFocus={() => setShowUdToken(true)}
+              placeholder="Paste cookie string here..."
+              value={showUdCookie ? udCookie : udCookie.replace(/./g, '•')}
+              onChange={e => setUdCookie(e.target.value)}
+              onFocus={() => setShowUdCookie(true)}
             />
             <button
               type="button"
-              onClick={() => setShowUdToken(s => !s)}
+              onClick={() => setShowUdCookie(s => !s)}
               className="absolute top-2 right-2 text-gray-500 hover:text-gray-300"
             >
-              {showUdToken ? <EyeOff size={14} /> : <Eye size={14} />}
+              {showUdCookie ? <EyeOff size={14} /> : <Eye size={14} />}
             </button>
           </div>
         </div>
 
         <button
-          onClick={() => saveUdToken.mutate()}
-          disabled={!udToken || saveUdToken.isPending}
+          onClick={() => saveUdCookie.mutate()}
+          disabled={!udCookie || saveUdCookie.isPending}
           className="btn-primary flex items-center gap-2 text-sm"
         >
           <Save size={14} />
-          {saveUdToken.isPending ? 'Saving...' : 'Update Token'}
+          {saveUdCookie.isPending ? 'Saving...' : 'Update Cookie'}
         </button>
-        {udTokenSaved && <p className="text-xs text-emerald-400">Token updated. Fetch Underdog to pull lines.</p>}
-        {saveUdToken.isError && <p className="text-xs text-red-400">{saveUdToken.error?.message}</p>}
+        {udCookieSaved && <p className="text-xs text-emerald-400">Cookie saved. Next fetch will use this cookie.</p>}
+        {saveUdCookie.isError && <p className="text-xs text-red-400">{saveUdCookie.error?.message}</p>}
       </div>
 
       {/* Daily Controls */}
@@ -245,7 +244,7 @@ export default function SettingsPage() {
         <p className="font-semibold text-gray-300">Daily workflow</p>
         <ol className="list-decimal list-inside space-y-1">
           <li>Paste your PrizePicks cookie above each morning</li>
-          <li>Paste your Underdog Bearer token (grab fresh from DevTools right before fetching)</li>
+          <li>Paste your Underdog cookie (DevTools → Application → Cookies — only needed when expired)</li>
           <li>Hit <strong className="text-gray-300">Fetch PrizePicks Lines</strong> then <strong className="text-gray-300">Fetch Underdog Lines</strong></li>
           <li>Check the PrizePicks + Underdog boards for Tier A/B picks</li>
           <li>After games end, hit <strong className="text-gray-300">Sync Scores</strong> then <strong className="text-gray-300">Settle Results</strong></li>

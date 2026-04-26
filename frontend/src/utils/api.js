@@ -32,10 +32,10 @@ export const api = {
 
   // Underdog Fantasy
   getUDEdges:    (params = {}) => req(`/api/underdog/edges?${new URLSearchParams(params)}`),
-  getUDStatus:   () => req('/api/underdog/token-status'),
-  updateUDToken: (token) => req('/api/underdog/token', {
+  getUDStatus:   () => req('/api/underdog/cookie-status'),
+  updateUDCookie: (cookie) => req('/api/underdog/cookie', {
     method: 'POST',
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ cookie }),
   }),
   fetchUnderdog: () => req('/api/underdog/fetch', { method: 'POST' }),
   syncScores:      () => req('/api/backtest/load-history', { method: 'POST' }),

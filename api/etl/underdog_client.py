@@ -1,11 +1,11 @@
 """
 Underdog Fantasy lines pull — SQLite version.
 
-Auth: Bearer JWT stored in system_status as 'underdog_token'.
-The token is short-lived (~10 min) — user must refresh it from browser DevTools.
+Auth: session cookies stored in system_status as 'underdog_cookie'.
+Cookies last days/weeks — paste once from browser DevTools.
 
 Workflow:
-  1. User pastes Bearer token from browser into Settings
+  1. User pastes cookie string from browser into Settings
   2. POST /api/underdog/fetch  → fetch_and_store()
   3. Edges computed via predict_single (same as PrizePicks)
 """
@@ -61,36 +61,36 @@ def _upsert_status(key: str, value: str):
         """, (key, value))
 
 
-def get_token() -> str:
+def get_cookie() -> str:
     with get_conn() as conn:
-        cur = conn.execute("SELECT value FROM system_status WHERE key = 'underdog_token'")
+        cur = conn.execute("SELECT value FROM system_status WHERE key = 'underdog_cookie'")
         row = cur.fetchone()
-    token = row["value"] if row else ""
-    if not token:
+    cookie = row["value"] if row else ""
+    if not cookie:
         return ""
 
-    token = token.strip()
-    # Strip any pasted prefix like "Bearer " or "authorization: Bearer "
-    for prefix in ("authorization: bearer ", "authorization:bearer ", "bearer "):
-        if token.lower().startswith(prefix):
-            token = token[len(prefix):].strip()
-    return token
+    cookie = cookie.strip()
+    # Strip any pasted prefix like "cookie: " or "cookie\n"
+    for prefix in ("cookie:", "cookie\n", "cookie "):
+        if cookie.lower().startswith(prefix):
+            cookie = cookie[len(prefix):].strip()
+    return cookie
 
 
 def fetch_lines() -> dict:
-    token = get_token()
-    if not token:
-        logger.error("Underdog token not set")
-        _upsert_status("underdog_token_status", "missing")
+    cookie = get_cookie()
+    if not cookie:
+        logger.error("Underdog cookie not set")
+        _upsert_status("underdog_cookie_status", "missing")
         return {}
 
     headers = {
-        "User-Agent":      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
-        "Accept":          "application/json",
-        "Authorization":   f"Bearer {token}",
+        "User-Agent":       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+        "Accept":           "application/json",
+        "Cookie":           cookie,
         "client-device-id": _DEVICE_ID,
-        "Origin":          "https://underdogfantasy.com",
-        "Referer":         "https://underdogfantasy.com/",
+        "Origin":           "https://underdogfantasy.com",
+        "Referer":          "https://underdogfantasy.com/",
     }
 
     r = httpx.get(
@@ -108,12 +108,12 @@ def fetch_lines() -> dict:
     )
 
     if r.status_code in (401, 403):
-        logger.error("Underdog token expired or invalid")
-        _upsert_status("underdog_token_status", "expired")
+        logger.error("Underdog cookie expired or invalid")
+        _upsert_status("underdog_cookie_status", "expired")
         return {}
 
     r.raise_for_status()
-    _upsert_status("underdog_token_status", "active")
+    _upsert_status("underdog_cookie_status", "active")
     _upsert_status("last_ud_fetch", datetime.utcnow().isoformat())
     return r.json()
 

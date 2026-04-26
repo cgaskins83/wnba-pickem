@@ -324,7 +324,7 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         """)
         for key in ('prizepicks_cookie_status', 'last_etl_run', 'last_pp_fetch',
                     'last_model_retrain', 'last_results_reconcile',
-                    'underdog_token_status', 'last_ud_fetch'):
+                    'underdog_cookie_status', 'last_ud_fetch'):
             conn.execute(
                 "INSERT OR IGNORE INTO system_status (key, value) VALUES (?, NULL)",
                 (key,)
