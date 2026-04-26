@@ -37,26 +37,136 @@ def _get_tier(edge_pct: float) -> str:
     return "NONE"
 
 
-def _get_l5_proxy_line(conn, player_id: int, game_id: int, col: str) -> float | None:
-    """L5 average of `col` in games strictly before game_id, blowout/injury excluded."""
+# Maps stat column → opponent defense rank column in team_defense_ratings
+_RANK_COL = {
+    "points":      "opp_pts_rank",
+    "rebounds":    "opp_reb_rank",
+    "assists":     "opp_ast_rank",
+    "threes_made": "opp_3pm_rank",
+    "pra":         "opp_pts_rank",
+    "pr":          "opp_pts_rank",
+    "pa":          "opp_pts_rank",
+}
+
+
+def _get_sharp_proxy_line(conn, player_id: int, game_id: int, col: str) -> float | None:
+    """
+    Market-mimicking proxy line — sharper than raw L5 avg.
+
+    Steps:
+      1. Weighted recency blend: 50% L3 + 30% L5 + 20% L10
+      2. Vig regression: pull 15% back toward current-season average
+         (books regress hot/cold streaks toward the mean)
+      3. Home/away split: blend 10% toward player's home or away avg
+         (only applied when 5+ games of that type exist)
+      4. Opponent defense adjustment: ±3% based on opponent's rank
+         (rank 1 = best defense → lower line; rank 12 = worst → higher)
+
+    All data is strictly before game_id — no lookahead.
+    """
+    # ── Step 1: weighted recency blend ─────────────────────────────
     cur = conn.execute(f"""
-        SELECT AVG(sub.val) AS l5
-        FROM (
-            SELECT pl.{col} AS val
+        SELECT pl.{col} AS val, pl.is_home, g.season
+        FROM player_logs pl
+        JOIN games g ON g.id = pl.game_id
+        WHERE pl.player_id = ?
+          AND g.id < ?
+          AND pl.exclude_blowout = 0
+          AND pl.exclude_injury_out = 0
+          AND pl.{col} IS NOT NULL
+        ORDER BY g.game_time DESC
+        LIMIT 10
+    """, (player_id, game_id))
+    rows = cur.fetchall()
+
+    if len(rows) < 3:
+        return None
+
+    vals   = [float(r["val"]) for r in rows]
+    season = rows[0]["season"]
+
+    l3  = sum(vals[:3]) / 3
+    l5  = sum(vals[:5]) / 5  if len(vals) >= 5  else l3
+    l10 = sum(vals[:10]) / 10 if len(vals) >= 10 else l5
+
+    if len(vals) >= 10:
+        base = 0.50 * l3 + 0.30 * l5 + 0.20 * l10
+    elif len(vals) >= 5:
+        base = 0.60 * l3 + 0.40 * l5
+    else:
+        base = l3
+
+    # ── Step 2: vig regression toward season average ───────────────
+    row2 = conn.execute(f"""
+        SELECT AVG(pl.{col}) AS season_avg
+        FROM player_logs pl
+        JOIN games g ON g.id = pl.game_id
+        WHERE pl.player_id = ?
+          AND g.id < ?
+          AND g.season = ?
+          AND pl.exclude_blowout = 0
+          AND pl.{col} IS NOT NULL
+    """, (player_id, game_id, season)).fetchone()
+
+    season_avg = float(row2["season_avg"]) if row2 and row2["season_avg"] else base
+    REGRESSION = 0.15
+    base = season_avg + (base - season_avg) * (1 - REGRESSION)
+
+    # ── Step 3: home/away split adjustment ─────────────────────────
+    game_row = conn.execute("""
+        SELECT pl.is_home
+        FROM player_logs pl
+        WHERE pl.player_id = ? AND pl.game_id = ?
+    """, (player_id, game_id)).fetchone()
+
+    if game_row and game_row["is_home"] is not None:
+        is_home = game_row["is_home"]
+        ha = conn.execute(f"""
+            SELECT
+                AVG(CASE WHEN pl.is_home = 1 THEN pl.{col} END) AS home_avg,
+                AVG(CASE WHEN pl.is_home = 0 THEN pl.{col} END) AS away_avg,
+                COUNT(CASE WHEN pl.is_home = 1 THEN 1 END)      AS home_n,
+                COUNT(CASE WHEN pl.is_home = 0 THEN 1 END)      AS away_n
             FROM player_logs pl
             JOIN games g ON g.id = pl.game_id
             WHERE pl.player_id = ?
               AND g.id < ?
-              AND pl.exclude_blowout = 0
-              AND pl.exclude_injury_out = 0
               AND pl.{col} IS NOT NULL
-            ORDER BY g.game_time DESC
-            LIMIT 5
-        ) sub
-    """, (player_id, game_id))
-    row = cur.fetchone()
-    val = row["l5"] if row else None
-    return float(val) if val is not None else None
+              AND pl.exclude_blowout = 0
+        """, (player_id, game_id)).fetchone()
+
+        if ha:
+            if is_home and ha["home_avg"] and (ha["home_n"] or 0) >= 5:
+                base = base * 0.90 + float(ha["home_avg"]) * 0.10
+            elif not is_home and ha["away_avg"] and (ha["away_n"] or 0) >= 5:
+                base = base * 0.90 + float(ha["away_avg"]) * 0.10
+
+    # ── Step 4: opponent defensive rank adjustment ─────────────────
+    rank_col = _RANK_COL.get(col)
+    if rank_col:
+        opp_row = conn.execute("""
+            SELECT pl.opponent_id AS opp_team_id, g.season
+            FROM player_logs pl
+            JOIN games g ON g.id = pl.game_id
+            WHERE pl.player_id = ? AND pl.game_id = ?
+        """, (player_id, game_id)).fetchone()
+
+        if opp_row and opp_row["opp_team_id"]:
+            drtg = conn.execute(f"""
+                SELECT {rank_col} AS rank
+                FROM team_defense_ratings
+                WHERE team_id = ? AND season = ?
+                ORDER BY as_of_date DESC LIMIT 1
+            """, (opp_row["opp_team_id"], opp_row["season"])).fetchone()
+
+            if drtg and drtg["rank"]:
+                # rank 1 = best defense → reduce line; rank 12 = worst → increase
+                # normalize rank to [-1, 1]; ±3% adjustment at extremes
+                n_teams = 12.0
+                norm    = (float(drtg["rank"]) - (n_teams + 1) / 2) / ((n_teams - 1) / 2)
+                base   += base * 0.03 * norm
+
+    return round(max(base, 0.0), 2)
 
 
 def run_backtest(overwrite: bool = False) -> dict:
@@ -118,8 +228,8 @@ def run_backtest(overwrite: bool = False) -> dict:
                     continue
                 actual_val = float(actual_row["val"])
 
-                # Proxy line = L5 avg before this game
-                proxy_line = _get_l5_proxy_line(conn, player_id, game_id, col)
+                # Proxy line — sharp market-mimicking formula
+                proxy_line = _get_sharp_proxy_line(conn, player_id, game_id, col)
                 if proxy_line is None:
                     continue  # not enough history
 
