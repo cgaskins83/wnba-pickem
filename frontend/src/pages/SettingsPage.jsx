@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Save, Eye, EyeOff, AlertTriangle, CheckCircle } from 'lucide-react'
+import { Save, Eye, EyeOff, AlertTriangle, CheckCircle, RefreshCw, Download, BarChart2 } from 'lucide-react'
 import { api } from '../utils/api'
 
 export default function SettingsPage() {
@@ -159,16 +159,95 @@ export default function SettingsPage() {
         {saveCookie.isError && <p className="text-xs text-red-400">{saveCookie.error?.message}</p>}
       </div>
 
+      {/* Daily Controls */}
+      <DailyControls />
+
       {/* How-to guide */}
       <div className="card bg-surface-700/30 text-xs text-gray-400 space-y-1.5">
         <p className="font-semibold text-gray-300">Daily workflow</p>
         <ol className="list-decimal list-inside space-y-1">
           <li>Paste your PrizePicks cookie above each morning</li>
-          <li>9am ET: scheduler auto-fetches the board and runs model edge computation</li>
-          <li>Check PrizePicks page for Elite/Solid picks</li>
-          <li>12pm ET: second fetch captures line movements</li>
-          <li>2am ET next day: results auto-settle</li>
+          <li>Hit <strong className="text-gray-300">Fetch Lines</strong> to pull today's board</li>
+          <li>Check PrizePicks page for Tier A/B picks</li>
+          <li>After games end, hit <strong className="text-gray-300">Sync Scores</strong> then <strong className="text-gray-300">Settle Results</strong></li>
+          <li>2am ET: everything runs automatically</li>
         </ol>
+      </div>
+    </div>
+  )
+}
+
+function DailyControls() {
+  const [statuses, setStatuses] = useState({})
+
+  async function run(key, fn) {
+    setStatuses(s => ({ ...s, [key]: 'loading' }))
+    try {
+      await fn()
+      setStatuses(s => ({ ...s, [key]: 'done' }))
+      setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 4000)
+    } catch (e) {
+      setStatuses(s => ({ ...s, [key]: 'error' }))
+      setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 4000)
+    }
+  }
+
+  const btn = (key) => {
+    const s = statuses[key]
+    if (s === 'loading') return 'opacity-60 cursor-wait'
+    if (s === 'done')    return 'border-emerald-500/50 text-emerald-400'
+    if (s === 'error')   return 'border-red-500/50 text-red-400'
+    return 'border-surface-600 text-gray-300 hover:border-brand-500 hover:text-brand-400'
+  }
+
+  const label = (key, idle) => {
+    const s = statuses[key]
+    if (s === 'loading') return 'Running...'
+    if (s === 'done')    return 'Done ✓'
+    if (s === 'error')   return 'Failed ✗'
+    return idle
+  }
+
+  return (
+    <div className="card space-y-4">
+      <h2 className="text-base font-semibold text-white">Daily Controls</h2>
+
+      <div className="space-y-3">
+        {/* Morning */}
+        <div>
+          <p className="text-xs text-gray-500 mb-2">Morning — before games</p>
+          <button
+            onClick={() => run('fetch', api.fetchPrizePicks)}
+            disabled={statuses.fetch === 'loading'}
+            className={`w-full flex items-center gap-2 px-4 py-3 rounded-lg border text-sm font-medium transition-colors ${btn('fetch')}`}
+          >
+            <RefreshCw size={14} className={statuses.fetch === 'loading' ? 'animate-spin' : ''} />
+            {label('fetch', 'Fetch Lines & Run Predictions')}
+          </button>
+        </div>
+
+        {/* After games */}
+        <div>
+          <p className="text-xs text-gray-500 mb-2">After games end</p>
+          <div className="space-y-2">
+            <button
+              onClick={() => run('scores', api.syncScores)}
+              disabled={statuses.scores === 'loading'}
+              className={`w-full flex items-center gap-2 px-4 py-3 rounded-lg border text-sm font-medium transition-colors ${btn('scores')}`}
+            >
+              <Download size={14} className={statuses.scores === 'loading' ? 'animate-spin' : ''} />
+              {label('scores', 'Sync Scores from ESPN')}
+            </button>
+            <button
+              onClick={() => run('settle', api.settleResults)}
+              disabled={statuses.settle === 'loading'}
+              className={`w-full flex items-center gap-2 px-4 py-3 rounded-lg border text-sm font-medium transition-colors ${btn('settle')}`}
+            >
+              <BarChart2 size={14} />
+              {label('settle', 'Settle Results')}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   )

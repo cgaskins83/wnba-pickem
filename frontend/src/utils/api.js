@@ -29,6 +29,8 @@ export const api = {
     body: JSON.stringify({ cookie }),
   }),
   fetchPrizePicks: () => req('/api/prizepicks/fetch', { method: 'POST' }),
+  syncScores:      () => req('/api/backtest/load-history', { method: 'POST' }),
+  settleResults:   () => req('/api/backtest/reconcile', { method: 'POST' }),
 
   // Players
   getPlayers:    (params = {}) => req(`/api/players?${new URLSearchParams(params)}`),
