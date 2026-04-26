@@ -27,14 +27,20 @@ def get_edges(
         params.append(limit)
 
         cur.execute(f"""
-            SELECT ue.id, ue.stat_type, ue.line_score, ue.model_prob,
+            SELECT ue.id, ue.player_id, ue.stat_type, ue.line_score, ue.model_prob,
                    ue.edge_pct, ue.tier, ue.model_direction, ue.game_time,
                    ue.created_at,
                    p.name AS player_name,
-                   t.abbreviation AS team_abbr
+                   t.abbreviation AS team_abbr,
+                   opp.abbreviation AS opp_abbr
             FROM underdog_edges ue
-            JOIN players p ON p.id = ue.player_id
-            JOIN teams t   ON t.id = p.team_id
+            JOIN players p  ON p.id = ue.player_id
+            JOIN teams t    ON t.id = p.team_id
+            LEFT JOIN games g   ON g.id = ue.game_id
+            LEFT JOIN teams opp ON opp.id = CASE
+                WHEN g.home_team_id = p.team_id THEN g.away_team_id
+                ELSE g.home_team_id
+            END
             WHERE {where}
             ORDER BY
               CASE ue.tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END,
@@ -121,8 +127,9 @@ def cookie_status():
             SELECT key, value FROM system_status
             WHERE key IN ('underdog_cookie_status', 'last_ud_fetch', 'underdog_email')
         """)
-        rows = {r["key"]: r["value"] for r in cur.fetchall()}
-    if "underdog_cookie_status" not in rows:
-        rows["underdog_cookie_status"] = None
-    rows["has_credentials"] = bool(rows.pop("underdog_email", None))
-    return rows
+        raw = {r["key"]: r["value"] for r in cur.fetchall()}
+    return {
+        "underdog_cookie_status": raw.get("underdog_cookie_status"),
+        "last_ud_fetch":          raw.get("last_ud_fetch"),
+        "has_credentials":        bool(raw.get("underdog_email")),
+    }

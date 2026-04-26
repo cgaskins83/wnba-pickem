@@ -27,14 +27,20 @@ def get_edges(
         params.append(limit)
 
         cur.execute(f"""
-            SELECT pe.id, pe.stat_type, pe.line_score, pe.model_prob,
+            SELECT pe.id, pe.player_id, pe.stat_type, pe.line_score, pe.model_prob,
                    pe.edge_pct, pe.tier, pe.model_direction, pe.game_time,
                    pe.created_at,
                    p.name AS player_name,
-                   t.abbreviation AS team_abbr
+                   t.abbreviation AS team_abbr,
+                   opp.abbreviation AS opp_abbr
             FROM prizepicks_edges pe
-            JOIN players p ON p.id = pe.player_id
-            JOIN teams t   ON t.id = p.team_id
+            JOIN players p  ON p.id = pe.player_id
+            JOIN teams t    ON t.id = p.team_id
+            LEFT JOIN games g   ON g.id = pe.game_id
+            LEFT JOIN teams opp ON opp.id = CASE
+                WHEN g.home_team_id = p.team_id THEN g.away_team_id
+                ELSE g.home_team_id
+            END
             WHERE {where}
             ORDER BY
               CASE pe.tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END,
