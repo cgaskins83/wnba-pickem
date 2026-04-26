@@ -77,6 +77,26 @@ def run_backtest_sync(req: BacktestRunRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/backtest/reconcile")
+def reconcile_results(background_tasks: BackgroundTasks):
+    """
+    Reconcile yesterday's pick results — marks edges as HIT/MISS in pick_results.
+    Runs automatically at 2:30am ET; use this to trigger manually after games.
+    """
+    def _run():
+        from etl.results_reconciler import reconcile_date
+        from datetime import date, timedelta
+        import logging
+        log = logging.getLogger(__name__)
+        # Reconcile today and yesterday to catch late-finishing games
+        for d in [date.today(), date.today() - timedelta(days=1)]:
+            n = reconcile_date(d)
+            log.info(f"Reconciled {n} picks for {d}")
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "note": "Reconciling results in background"}
+
+
 @router.get("/backtest/status")
 def backtest_status():
     """Summary of backtest results currently in pick_results."""

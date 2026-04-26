@@ -32,10 +32,9 @@ def reconcile_date(target_date: date = None) -> int:
         cur.execute("""
             SELECT pe.id, pe.player_id, pe.stat_type, pe.line_score,
                    pe.model_direction, pe.edge_pct, pe.tier,
-                   ppl.game_id
+                   pe.game_id
             FROM prizepicks_edges pe
-            JOIN prizepicks_lines ppl ON ppl.id = pe.prizepicks_line_id
-            JOIN games g ON g.id = ppl.game_id
+            JOIN games g ON g.id = pe.game_id
             WHERE date(pe.game_time) = ?
               AND pe.id NOT IN (SELECT edge_id FROM pick_results WHERE edge_id IS NOT NULL)
               AND g.status = 'final'
@@ -81,11 +80,11 @@ def reconcile_date(target_date: date = None) -> int:
 
             conn.execute("""
                 INSERT OR IGNORE INTO pick_results
-                  (edge_id, player_id, stat_type, line_score, actual_stat,
-                   model_direction, result, edge_pct, tier, clv_delta)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  (edge_id, player_id, game_id, stat_type, line_score, actual_stat,
+                   model_direction, result, edge_pct, tier, clv_delta, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live')
             """, (
-                edge["id"], edge["player_id"], edge["stat_type"],
+                edge["id"], edge["player_id"], edge["game_id"], edge["stat_type"],
                 line, actual, direction, result,
                 edge["edge_pct"], edge["tier"], clv_delta,
             ))
