@@ -31,13 +31,17 @@ export const api = {
   fetchPrizePicks: () => req('/api/prizepicks/fetch', { method: 'POST' }),
 
   // Underdog Fantasy
-  getUDEdges:    (params = {}) => req(`/api/underdog/edges?${new URLSearchParams(params)}`),
-  getUDStatus:   () => req('/api/underdog/cookie-status'),
-  updateUDCookie: (cookie) => req('/api/underdog/cookie', {
+  getUDEdges:       (params = {}) => req(`/api/underdog/edges?${new URLSearchParams(params)}`),
+  getUDStatus:      () => req('/api/underdog/cookie-status'),
+  updateUDToken:    (token) => req('/api/underdog/token', {
     method: 'POST',
-    body: JSON.stringify({ cookie }),
+    body: JSON.stringify({ token }),
   }),
-  fetchUnderdog: () => req('/api/underdog/fetch', { method: 'POST' }),
+  updateUDCreds:    (email, password) => req('/api/underdog/credentials', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  }),
+  fetchUnderdog:    () => req('/api/underdog/fetch', { method: 'POST' }),
   syncScores:      () => req('/api/backtest/load-history', { method: 'POST' }),
   settleResults:   () => req('/api/backtest/reconcile', { method: 'POST' }),
 

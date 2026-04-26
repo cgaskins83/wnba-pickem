@@ -63,31 +63,53 @@ def fetch_underdog_sync():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-class CookieUpdate(BaseModel):
-    cookie: str
+class TokenUpdate(BaseModel):
+    token: str
 
 
-@router.post("/underdog/cookie")
-def update_cookie(body: CookieUpdate):
-    if not body.cookie:
-        raise HTTPException(status_code=400, detail="Cookie required")
+class CredentialsUpdate(BaseModel):
+    email: str
+    password: str
 
-    cookie = body.cookie.strip()
-    for prefix in ("cookie:", "cookie\n", "cookie "):
-        if cookie.lower().startswith(prefix):
-            cookie = cookie[len(prefix):].strip()
+
+@router.post("/underdog/token")
+def update_token(body: TokenUpdate):
+    """Manual Bearer token fallback — used when auto-login isn't set up."""
+    if not body.token:
+        raise HTTPException(status_code=400, detail="Token required")
+
+    token = body.token.strip()
+    for prefix in ("authorization: bearer ", "authorization:bearer ", "bearer "):
+        if token.lower().startswith(prefix):
+            token = token[len(prefix):].strip()
 
     with get_conn() as conn:
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)
-            VALUES ('underdog_cookie', ?, datetime('now'))
+            VALUES ('underdog_token', ?, datetime('now'))
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        """, (cookie,))
+        """, (token,))
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)
             VALUES ('underdog_cookie_status', 'active', datetime('now'))
             ON CONFLICT(key) DO UPDATE SET value = 'active', updated_at = excluded.updated_at
         """)
+    return {"status": "saved"}
+
+
+@router.post("/underdog/credentials")
+def update_credentials(body: CredentialsUpdate):
+    """Store email + password for auto-login on every fetch."""
+    if not body.email or not body.password:
+        raise HTTPException(status_code=400, detail="Email and password required")
+
+    with get_conn() as conn:
+        for key, val in [("underdog_email", body.email), ("underdog_password", body.password)]:
+            conn.execute("""
+                INSERT INTO system_status (key, value, updated_at)
+                VALUES (?, ?, datetime('now'))
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """, (key, val))
     return {"status": "saved"}
 
 
@@ -97,9 +119,10 @@ def cookie_status():
         cur = conn.cursor()
         cur.execute("""
             SELECT key, value FROM system_status
-            WHERE key IN ('underdog_cookie_status', 'last_ud_fetch')
+            WHERE key IN ('underdog_cookie_status', 'last_ud_fetch', 'underdog_email')
         """)
         rows = {r["key"]: r["value"] for r in cur.fetchall()}
     if "underdog_cookie_status" not in rows:
         rows["underdog_cookie_status"] = None
+    rows["has_credentials"] = bool(rows.pop("underdog_email", None))
     return rows

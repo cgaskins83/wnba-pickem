@@ -1,13 +1,12 @@
 """
 Underdog Fantasy lines pull — SQLite version.
 
-Auth: session cookies stored in system_status as 'underdog_cookie'.
-Cookies last days/weeks — paste once from browser DevTools.
+Auth: auto-login with stored email/password, or manual Bearer token fallback.
 
 Workflow:
-  1. User pastes cookie string from browser into Settings
-  2. POST /api/underdog/fetch  → fetch_and_store()
-  3. Edges computed via predict_single (same as PrizePicks)
+  1. Store email + password once in Settings  (POST /api/underdog/credentials)
+  2. App logs in automatically on every fetch → fresh token, no manual step
+  3. Fallback: paste Bearer token manually if auto-login is unavailable
 """
 import json
 import logging
@@ -20,6 +19,7 @@ from etl.injury_feed import normalize_name, is_risky
 logger = logging.getLogger(__name__)
 
 UD_BASE = "https://api.underdogfantasy.com"
+UD_AUTH = "https://api.underdogfantasy.com/v2/user_sessions"
 
 # Underdog stat_value key → internal stat code
 # These are the `over_under` field values returned by Underdog
@@ -61,33 +61,86 @@ def _upsert_status(key: str, value: str):
         """, (key, value))
 
 
-def get_cookie() -> str:
+def _get_stored(key: str) -> str:
     with get_conn() as conn:
-        cur = conn.execute("SELECT value FROM system_status WHERE key = 'underdog_cookie'")
+        cur = conn.execute("SELECT value FROM system_status WHERE key = ?", (key,))
         row = cur.fetchone()
-    cookie = row["value"] if row else ""
-    if not cookie:
+    return (row["value"] or "").strip() if row else ""
+
+
+def _strip_bearer(token: str) -> str:
+    token = token.strip()
+    for prefix in ("authorization: bearer ", "authorization:bearer ", "bearer "):
+        if token.lower().startswith(prefix):
+            token = token[len(prefix):].strip()
+    return token
+
+
+def login_and_get_token() -> str:
+    """
+    Log in with stored email/password and return a fresh Bearer token.
+    Returns "" if credentials are missing or login fails.
+    """
+    email    = _get_stored("underdog_email")
+    password = _get_stored("underdog_password")
+    if not email or not password:
         return ""
 
-    cookie = cookie.strip()
-    # Strip any pasted prefix like "cookie: " or "cookie\n"
-    for prefix in ("cookie:", "cookie\n", "cookie "):
-        if cookie.lower().startswith(prefix):
-            cookie = cookie[len(prefix):].strip()
-    return cookie
+    try:
+        r = httpx.post(
+            UD_AUTH,
+            json={"user_session": {"email": email, "password": password}},
+            headers={
+                "User-Agent":       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+                "Accept":           "application/json",
+                "Content-Type":     "application/json",
+                "client-device-id": _DEVICE_ID,
+                "Origin":           "https://underdogfantasy.com",
+            },
+            timeout=15,
+        )
+        if r.status_code == 200:
+            data  = r.json()
+            token = (data.get("token") or
+                     data.get("access_token") or
+                     data.get("data", {}).get("token") or "")
+            if token:
+                _upsert_status("underdog_token", token)
+                _upsert_status("underdog_token_updated_at", datetime.utcnow().isoformat())
+                logger.info("Underdog auto-login successful")
+                return token
+        logger.warning(f"Underdog login failed: {r.status_code} {r.text[:200]}")
+    except Exception as e:
+        logger.warning(f"Underdog login error: {e}")
+    return ""
+
+
+def get_token() -> str:
+    """
+    Return a valid Bearer token.
+    Priority: auto-login (if credentials stored) → manual token fallback.
+    """
+    # Try auto-login first
+    token = login_and_get_token()
+    if token:
+        return token
+
+    # Fall back to manually stored token
+    token = _get_stored("underdog_token")
+    return _strip_bearer(token)
 
 
 def fetch_lines() -> dict:
-    cookie = get_cookie()
-    if not cookie:
-        logger.error("Underdog cookie not set")
+    token = get_token()
+    if not token:
+        logger.error("Underdog token not available — set credentials or paste token in Settings")
         _upsert_status("underdog_cookie_status", "missing")
         return {}
 
     headers = {
         "User-Agent":       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
         "Accept":           "application/json",
-        "Cookie":           cookie,
+        "Authorization":    f"Bearer {token}",
         "client-device-id": _DEVICE_ID,
         "Origin":           "https://underdogfantasy.com",
         "Referer":          "https://underdogfantasy.com/",
@@ -108,7 +161,7 @@ def fetch_lines() -> dict:
     )
 
     if r.status_code in (401, 403):
-        logger.error("Underdog cookie expired or invalid")
+        logger.error("Underdog token expired or invalid")
         _upsert_status("underdog_cookie_status", "expired")
         return {}
 

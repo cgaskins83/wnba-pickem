@@ -14,9 +14,12 @@ export default function SettingsPage() {
   const [cookie, setCookie] = useState('')
   const [showCookie, setShowCookie] = useState(false)
   const [cookieSaved, setCookieSaved] = useState(false)
-  const [udCookie, setUdCookie] = useState('')
-  const [showUdCookie, setShowUdCookie] = useState(false)
-  const [udCookieSaved, setUdCookieSaved] = useState(false)
+  const [udEmail, setUdEmail] = useState('')
+  const [udPassword, setUdPassword] = useState('')
+  const [showUdPassword, setShowUdPassword] = useState(false)
+  const [udCredsSaved, setUdCredsSaved] = useState(false)
+  const [udToken, setUdToken] = useState('')
+  const [udTokenSaved, setUdTokenSaved] = useState(false)
 
   useEffect(() => {
     if (settings) setForm({
@@ -40,19 +43,30 @@ export default function SettingsPage() {
     },
   })
 
-  const saveUdCookie = useMutation({
-    mutationFn: () => api.updateUDCookie(udCookie),
+  const saveUdCreds = useMutation({
+    mutationFn: () => api.updateUDCreds(udEmail, udPassword),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ud-status'] })
-      setUdCookieSaved(true)
-      setTimeout(() => setUdCookieSaved(false), 3000)
+      setUdCredsSaved(true)
+      setUdPassword('')
+      setTimeout(() => setUdCredsSaved(false), 3000)
+    },
+  })
+
+  const saveUdToken = useMutation({
+    mutationFn: () => api.updateUDToken(udToken),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['ud-status'] })
+      setUdTokenSaved(true)
+      setTimeout(() => setUdTokenSaved(false), 3000)
     },
   })
 
   const cookieStatus = ppStatus?.['prizepicks_cookie_status']?.value
   const lastFetch = ppStatus?.['last_pp_fetch']?.value
-  const udCookieStatus = udStatus?.underdog_cookie_status
-  const lastUdFetch = udStatus?.last_ud_fetch
+  const udCookieStatus  = udStatus?.underdog_cookie_status
+  const lastUdFetch     = udStatus?.last_ud_fetch
+  const udHasCreds      = udStatus?.has_credentials
 
   return (
     <div className="max-w-xl space-y-6">
@@ -174,66 +188,102 @@ export default function SettingsPage() {
         {saveCookie.isError && <p className="text-xs text-red-400">{saveCookie.error?.message}</p>}
       </div>
 
-      {/* Underdog Fantasy Cookie */}
+      {/* Underdog Fantasy */}
       <div className="card space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">Underdog Fantasy Cookie</h2>
-          {udCookieStatus === 'active' && (
+          <h2 className="text-base font-semibold text-white">Underdog Fantasy</h2>
+          {udHasCreds && (
             <span className="flex items-center gap-1.5 text-xs text-emerald-400">
-              <CheckCircle size={12} /> Active
+              <CheckCircle size={12} /> Auto-login enabled
             </span>
           )}
-          {udCookieStatus === 'expired' && (
-            <span className="flex items-center gap-1.5 text-xs text-red-400">
-              <AlertTriangle size={12} /> Expired — refresh required
-            </span>
-          )}
-          {(!udCookieStatus || udCookieStatus === 'missing') && (
+          {!udHasCreds && udCookieStatus === 'active' && (
             <span className="flex items-center gap-1.5 text-xs text-amber-400">
-              <AlertTriangle size={12} /> Not set
+              Manual token
+            </span>
+          )}
+          {!udHasCreds && (!udCookieStatus || udCookieStatus === 'missing') && (
+            <span className="flex items-center gap-1.5 text-xs text-amber-400">
+              <AlertTriangle size={12} /> Not configured
             </span>
           )}
         </div>
-
-        <p className="text-xs text-gray-500">
-          Open Underdog Fantasy in your browser → DevTools → Application → Cookies → copy the full cookie string.
-          Cookies last days/weeks — paste once and you're good.
-        </p>
 
         {lastUdFetch && (
           <p className="text-xs text-gray-500">Last fetch: {new Date(lastUdFetch).toLocaleString()}</p>
         )}
 
-        <div className="space-y-1">
-          <label className="text-sm text-gray-400">Cookie String</label>
-          <div className="relative">
-            <textarea
-              className="input w-full font-mono text-xs h-24 resize-none pr-10"
-              placeholder="Paste cookie string here..."
-              value={showUdCookie ? udCookie : udCookie.replace(/./g, '•')}
-              onChange={e => setUdCookie(e.target.value)}
-              onFocus={() => setShowUdCookie(true)}
+        {/* Auto-login (recommended) */}
+        <div className="space-y-3">
+          <p className="text-xs text-gray-400 font-medium">Auto-login <span className="text-emerald-400">(recommended)</span></p>
+          <p className="text-xs text-gray-500">Enter your Underdog email and password once. The app logs in automatically on every fetch — no manual token needed.</p>
+
+          <div className="space-y-1">
+            <label className="text-sm text-gray-400">Email</label>
+            <input
+              type="email"
+              className="input w-full text-sm"
+              placeholder="your@email.com"
+              value={udEmail}
+              onChange={e => setUdEmail(e.target.value)}
             />
-            <button
-              type="button"
-              onClick={() => setShowUdCookie(s => !s)}
-              className="absolute top-2 right-2 text-gray-500 hover:text-gray-300"
-            >
-              {showUdCookie ? <EyeOff size={14} /> : <Eye size={14} />}
-            </button>
           </div>
+
+          <div className="space-y-1">
+            <label className="text-sm text-gray-400">Password</label>
+            <div className="relative">
+              <input
+                type={showUdPassword ? 'text' : 'password'}
+                className="input w-full text-sm pr-10"
+                placeholder="••••••••"
+                value={udPassword}
+                onChange={e => setUdPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => setShowUdPassword(s => !s)}
+                className="absolute top-2 right-2 text-gray-500 hover:text-gray-300"
+              >
+                {showUdPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            onClick={() => saveUdCreds.mutate()}
+            disabled={!udEmail || !udPassword || saveUdCreds.isPending}
+            className="btn-primary flex items-center gap-2 text-sm"
+          >
+            <Save size={14} />
+            {saveUdCreds.isPending ? 'Saving...' : 'Save Credentials'}
+          </button>
+          {udCredsSaved && <p className="text-xs text-emerald-400">Credentials saved. Fetches will auto-login from now on.</p>}
+          {saveUdCreds.isError && <p className="text-xs text-red-400">{saveUdCreds.error?.message}</p>}
         </div>
 
-        <button
-          onClick={() => saveUdCookie.mutate()}
-          disabled={!udCookie || saveUdCookie.isPending}
-          className="btn-primary flex items-center gap-2 text-sm"
-        >
-          <Save size={14} />
-          {saveUdCookie.isPending ? 'Saving...' : 'Update Cookie'}
-        </button>
-        {udCookieSaved && <p className="text-xs text-emerald-400">Cookie saved. Next fetch will use this cookie.</p>}
-        {saveUdCookie.isError && <p className="text-xs text-red-400">{saveUdCookie.error?.message}</p>}
+        {/* Manual token fallback */}
+        <div className="border-t border-surface-600 pt-4 space-y-3">
+          <p className="text-xs text-gray-500">
+            <span className="text-gray-400 font-medium">Manual token fallback</span> — DevTools → Network → any Underdog request → Authorization header value.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              className="input flex-1 text-xs font-mono"
+              placeholder="Paste Bearer token here..."
+              value={udToken}
+              onChange={e => setUdToken(e.target.value)}
+            />
+            <button
+              onClick={() => saveUdToken.mutate()}
+              disabled={!udToken || saveUdToken.isPending}
+              className="btn-primary flex items-center gap-2 text-sm px-3"
+            >
+              <Save size={14} />
+            </button>
+          </div>
+          {udTokenSaved && <p className="text-xs text-emerald-400">Token saved.</p>}
+        </div>
       </div>
 
       {/* Daily Controls */}
@@ -244,7 +294,7 @@ export default function SettingsPage() {
         <p className="font-semibold text-gray-300">Daily workflow</p>
         <ol className="list-decimal list-inside space-y-1">
           <li>Paste your PrizePicks cookie above each morning</li>
-          <li>Paste your Underdog cookie (DevTools → Application → Cookies — only needed when expired)</li>
+          <li>Set your Underdog credentials once — auto-login handles the rest</li>
           <li>Hit <strong className="text-gray-300">Fetch PrizePicks Lines</strong> then <strong className="text-gray-300">Fetch Underdog Lines</strong></li>
           <li>Check the PrizePicks + Underdog boards for Tier A/B picks</li>
           <li>After games end, hit <strong className="text-gray-300">Sync Scores</strong> then <strong className="text-gray-300">Settle Results</strong></li>
