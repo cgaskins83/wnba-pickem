@@ -270,6 +270,39 @@ CREATE TABLE IF NOT EXISTS user_settings (
   updated_at       TEXT DEFAULT (datetime('now'))
 );
 
+-- ── Underdog Lines ────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS underdog_lines (
+  id                  INTEGER PRIMARY KEY,
+  player_id           INTEGER REFERENCES players(id),
+  underdog_player_id  TEXT,
+  stat_type           TEXT NOT NULL,
+  line_score          REAL NOT NULL,
+  game_time           TEXT,
+  game_id             INTEGER REFERENCES games(id),
+  fetched_at          TEXT DEFAULT (datetime('now')),
+  raw_json            TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ud_lines_player ON underdog_lines(player_id, stat_type, fetched_at);
+
+-- ── Underdog Edges ─────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS underdog_edges (
+  id                INTEGER PRIMARY KEY,
+  underdog_line_id  INTEGER REFERENCES underdog_lines(id),
+  player_id         INTEGER REFERENCES players(id),
+  game_id           INTEGER REFERENCES games(id),
+  stat_type         TEXT NOT NULL,
+  line_score        REAL NOT NULL,
+  model_prob        REAL,
+  implied_prob      REAL DEFAULT 0.5,
+  edge_pct          REAL,
+  tier              TEXT,
+  model_direction   TEXT,
+  game_time         TEXT,
+  created_at        TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_ud_edges_tier   ON underdog_edges(tier, created_at);
+CREATE INDEX IF NOT EXISTS idx_ud_edges_player ON underdog_edges(player_id, stat_type);
+
 -- ── System Status ──────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS system_status (
   key        TEXT PRIMARY KEY,
@@ -290,7 +323,8 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
             INSERT OR IGNORE INTO user_settings (id) VALUES (1)
         """)
         for key in ('prizepicks_cookie_status', 'last_etl_run', 'last_pp_fetch',
-                    'last_model_retrain', 'last_results_reconcile'):
+                    'last_model_retrain', 'last_results_reconcile',
+                    'underdog_token_status', 'last_ud_fetch'):
             conn.execute(
                 "INSERT OR IGNORE INTO system_status (key, value) VALUES (?, NULL)",
                 (key,)

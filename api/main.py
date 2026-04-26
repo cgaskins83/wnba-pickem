@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from schema import create_tables
-from routes import players, games, predictions, prizepicks, tracker, settings, health, calibration, optimizer, backtest
+from routes import players, games, predictions, prizepicks, underdog, tracker, settings, health, calibration, optimizer, backtest
 
 logging.basicConfig(
     level=logging.INFO,
@@ -56,6 +56,7 @@ app.include_router(players.router,      prefix="/api")
 app.include_router(games.router,        prefix="/api")
 app.include_router(predictions.router,  prefix="/api")
 app.include_router(prizepicks.router,   prefix="/api")
+app.include_router(underdog.router,     prefix="/api")
 app.include_router(tracker.router,      prefix="/api")
 app.include_router(settings.router,     prefix="/api")
 app.include_router(calibration.router,  prefix="/api")

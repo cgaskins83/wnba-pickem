@@ -1,0 +1,111 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { TrendingUp, TrendingDown } from 'lucide-react'
+import clsx from 'clsx'
+import { api } from '../utils/api'
+import { PPFilterBar } from '../components/FilterBar'
+import { fmtStat, fmtEdge, fmtProb, tierColor, edgeColor, STAT_LABELS } from '../utils/format'
+import PlayerDrawer from '../components/PlayerDrawer'
+
+export default function UnderdogPage() {
+  const [tier, setTier] = useState('')
+  const [selectedPlayer, setSelectedPlayer] = useState(null)
+
+  const { data: board, isLoading } = useQuery({
+    queryKey: ['ud-board', tier],
+    queryFn: () => api.getUDEdges(tier ? { tier } : {}),
+    refetchInterval: 5 * 60_000,
+  })
+
+  const { data: status } = useQuery({
+    queryKey: ['ud-status'],
+    queryFn: api.getUDStatus,
+  })
+
+  const rows = board || []
+  const lastFetch = status?.last_ud_fetch
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Underdog Fantasy Board</h1>
+          <div className="text-sm text-gray-400">
+            {rows.length} picks · {lastFetch ? `Updated ${new Date(lastFetch).toLocaleTimeString()}` : 'No data yet'}
+          </div>
+        </div>
+      </div>
+
+      <PPFilterBar tier={tier} onChange={setTier} />
+
+      {isLoading ? (
+        <div className="text-gray-500 text-sm py-8 text-center">Loading board...</div>
+      ) : rows.length === 0 ? (
+        <div className="text-gray-500 text-sm py-12 text-center">
+          No picks available. Paste your Underdog Bearer token in Settings and hit Fetch Underdog Lines.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-gray-500 border-b border-surface-600 text-left">
+                <th className="pb-2 pr-4">Player</th>
+                <th className="pb-2 pr-4">Stat</th>
+                <th className="pb-2 pr-4 text-right">UD Line</th>
+                <th className="pb-2 pr-4">Direction</th>
+                <th className="pb-2 pr-4 text-right">Edge</th>
+                <th className="pb-2 pr-4 text-right">Prob</th>
+                <th className="pb-2">Tier</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(row => {
+                const isOver = row.model_direction === 'OVER'
+                const edgePct = parseFloat(row.edge_pct || 0)
+                return (
+                  <tr
+                    key={row.id}
+                    className="border-b border-surface-700/50 hover:bg-surface-700/30 cursor-pointer"
+                    onClick={() => setSelectedPlayer({ id: row.player_id, stat: row.stat_type, line: row.line_score })}
+                  >
+                    <td className="py-2.5 pr-4">
+                      <div className="font-medium text-white">{row.player_name}</div>
+                      <div className="text-xs text-gray-500">{row.team_abbr}</div>
+                    </td>
+                    <td className="py-2.5 pr-4 text-gray-300">{STAT_LABELS[row.stat_type] || row.stat_type}</td>
+                    <td className="py-2.5 pr-4 text-right font-mono font-bold text-white">{fmtStat(row.line_score)}</td>
+                    <td className="py-2.5 pr-4">
+                      <span className={clsx('flex items-center gap-1 text-xs font-semibold',
+                        isOver ? 'text-emerald-400' : 'text-red-400')}>
+                        {isOver ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                        {row.model_direction}
+                      </span>
+                    </td>
+                    <td className={clsx('py-2.5 pr-4 text-right font-mono font-bold', edgeColor(Math.abs(edgePct)))}>
+                      {fmtEdge(edgePct)}
+                    </td>
+                    <td className="py-2.5 pr-4 text-right font-mono text-gray-400">{fmtProb(row.model_prob)}</td>
+                    <td className="py-2.5">
+                      <span className={clsx('text-xs font-semibold px-2 py-0.5 rounded-full border', tierColor(row.tier))}>
+                        {row.tier}
+                      </span>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {selectedPlayer && (
+        <PlayerDrawer
+          playerId={selectedPlayer.id}
+          statType={selectedPlayer.stat}
+          line={selectedPlayer.line}
+          onClose={() => setSelectedPlayer(null)}
+        />
+      )}
+    </div>
+  )
+}

@@ -1,9 +1,10 @@
 import { Routes, Route, NavLink } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { LayoutDashboard, Trophy, TrendingUp, Activity, Settings, AlertTriangle } from 'lucide-react'
+import { LayoutDashboard, Trophy, TrendingUp, Activity, Settings, AlertTriangle, Zap } from 'lucide-react'
 import { api } from './utils/api'
 import BoardPage from './pages/BoardPage'
 import PrizePicksPage from './pages/PrizePicksPage'
+import UnderdogPage from './pages/UnderdogPage'
 import TrackerPage from './pages/TrackerPage'
 import ModelHealthPage from './pages/ModelHealthPage'
 import SettingsPage from './pages/SettingsPage'
@@ -12,6 +13,7 @@ import SlateBuilderPage from './pages/SlateBuilderPage'
 const NAV = [
   { to: '/', label: "Today's Board", icon: LayoutDashboard },
   { to: '/prizepicks', label: 'PrizePicks', icon: Trophy },
+  { to: '/underdog', label: 'Underdog', icon: Zap },
   { to: '/slate', label: 'Slate Builder', icon: TrendingUp },
   { to: '/tracker', label: 'Tracker', icon: Activity },
   { to: '/health', label: 'Model Health', icon: AlertTriangle },
@@ -66,6 +68,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<BoardPage />} />
           <Route path="/prizepicks" element={<PrizePicksPage />} />
+          <Route path="/underdog" element={<UnderdogPage />} />
           <Route path="/slate" element={<SlateBuilderPage />} />
           <Route path="/tracker" element={<TrackerPage />} />
           <Route path="/health" element={<ModelHealthPage />} />

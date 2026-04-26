@@ -89,6 +89,11 @@ def update_cookie(body: CookieUpdate):
 def cookie_status():
     with get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT value FROM system_status WHERE key = 'prizepicks_cookie_status'")
-        row = cur.fetchone()
-    return {"status": row["value"] if row else "unknown"}
+        cur.execute("""
+            SELECT key, value FROM system_status
+            WHERE key IN ('prizepicks_cookie_status', 'last_pp_fetch')
+        """)
+        rows = {r["key"]: {"value": r["value"]} for r in cur.fetchall()}
+    if "prizepicks_cookie_status" not in rows:
+        rows["prizepicks_cookie_status"] = {"value": "missing"}
+    return rows
