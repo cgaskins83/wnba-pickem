@@ -84,7 +84,7 @@ def pick_pnl():
                 date(settled_at) AS date,
                 SUM(CASE WHEN result = 'HIT' THEN 1.0 ELSE -1.0 END) AS daily_units
             FROM pick_results
-            WHERE tier != 'NONE' AND source = 'live'
+            WHERE tier != 'NONE' AND source IN ('live', 'live_underdog')
             GROUP BY date(settled_at)
             ORDER BY date
         """)
@@ -116,7 +116,7 @@ def model_health():
                     ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS win_rate
                 FROM pick_results
                 WHERE tier != 'NONE'
-                  AND source = 'live'
+                  AND source IN ('live', 'live_underdog')
                   AND settled_at >= datetime('now', '-{days} days')
                 GROUP BY tier
                 ORDER BY CASE tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END
@@ -131,7 +131,7 @@ def model_health():
             SELECT ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS rate
             FROM (
                 SELECT result FROM pick_results
-                WHERE tier = 'A' AND source = 'live'
+                WHERE tier = 'A' AND source IN ('live', 'live_underdog')
                 ORDER BY settled_at DESC LIMIT 20
             )
         """)

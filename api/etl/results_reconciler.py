@@ -20,6 +20,61 @@ STAT_COL_MAP = {
 }
 
 
+def _settle_edges(conn, edges, source: str) -> int:
+    cur = conn.cursor()
+    settled = 0
+
+    for edge in edges:
+        col = STAT_COL_MAP.get(edge["stat_type"])
+        if not col:
+            continue
+
+        cur.execute(f"""
+            SELECT {col} AS actual FROM player_logs
+            WHERE player_id = ? AND game_id = ?
+        """, (edge["player_id"], edge["game_id"]))
+        log = cur.fetchone()
+        if not log or log["actual"] is None:
+            continue
+
+        actual    = float(log["actual"])
+        line      = float(edge["line_score"])
+        direction = edge["model_direction"]
+
+        if direction == "OVER":
+            result = "HIT" if actual >= line else "MISS"
+        else:
+            result = "HIT" if actual < line else "MISS"
+
+        # CLV delta
+        cur.execute("""
+            SELECT closing_line FROM prop_lines
+            WHERE player_id = ? AND stat_type = ?
+              AND ABS(line_score - ?) < 0.5
+            ORDER BY created_at DESC LIMIT 1
+        """, (edge["player_id"], edge["stat_type"], line))
+        clv_row   = cur.fetchone()
+        clv_delta = None
+        if clv_row and clv_row["closing_line"]:
+            clv_delta = float(clv_row["closing_line"]) - line
+            if direction == "UNDER":
+                clv_delta = -clv_delta
+
+        conn.execute("""
+            INSERT OR IGNORE INTO pick_results
+              (edge_id, player_id, game_id, stat_type, line_score, actual_stat,
+               model_direction, result, edge_pct, tier, clv_delta, source)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            edge["id"], edge["player_id"], edge["game_id"], edge["stat_type"],
+            line, actual, direction, result,
+            edge["edge_pct"], edge["tier"], clv_delta, source,
+        ))
+        settled += 1
+
+    return settled
+
+
 def reconcile_date(target_date: date = None) -> int:
     if target_date is None:
         target_date = date.today() - timedelta(days=1)
@@ -29,6 +84,7 @@ def reconcile_date(target_date: date = None) -> int:
     with get_conn() as conn:
         cur = conn.cursor()
 
+        # PrizePicks edges
         cur.execute("""
             SELECT pe.id, pe.player_id, pe.stat_type, pe.line_score,
                    pe.model_direction, pe.edge_pct, pe.tier,
@@ -39,56 +95,23 @@ def reconcile_date(target_date: date = None) -> int:
               AND pe.id NOT IN (SELECT edge_id FROM pick_results WHERE edge_id IS NOT NULL)
               AND g.status = 'final'
         """, (target_date.isoformat(),))
-        edges = cur.fetchall()
+        pp_edges = cur.fetchall()
 
-        settled = 0
-        for edge in edges:
-            col = STAT_COL_MAP.get(edge["stat_type"])
-            if not col:
-                continue
+        # Underdog edges
+        cur.execute("""
+            SELECT ue.id, ue.player_id, ue.stat_type, ue.line_score,
+                   ue.model_direction, ue.edge_pct, ue.tier,
+                   ue.game_id
+            FROM underdog_edges ue
+            JOIN games g ON g.id = ue.game_id
+            WHERE date(ue.game_time) = ?
+              AND ue.id NOT IN (SELECT edge_id FROM pick_results WHERE edge_id IS NOT NULL)
+              AND g.status = 'final'
+        """, (target_date.isoformat(),))
+        ud_edges = cur.fetchall()
 
-            cur.execute(f"""
-                SELECT {col} AS actual FROM player_logs
-                WHERE player_id = ? AND game_id = ?
-            """, (edge["player_id"], edge["game_id"]))
-            log = cur.fetchone()
-            if not log or log["actual"] is None:
-                continue
-
-            actual    = float(log["actual"])
-            line      = float(edge["line_score"])
-            direction = edge["model_direction"]
-
-            if direction == "OVER":
-                result = "HIT" if actual >= line else "MISS"
-            else:
-                result = "HIT" if actual < line else "MISS"
-
-            # CLV delta
-            cur.execute("""
-                SELECT closing_line FROM prop_lines
-                WHERE player_id = ? AND stat_type = ?
-                  AND ABS(line_score - ?) < 0.5
-                ORDER BY created_at DESC LIMIT 1
-            """, (edge["player_id"], edge["stat_type"], line))
-            clv_row   = cur.fetchone()
-            clv_delta = None
-            if clv_row and clv_row["closing_line"]:
-                clv_delta = float(clv_row["closing_line"]) - line
-                if direction == "UNDER":
-                    clv_delta = -clv_delta
-
-            conn.execute("""
-                INSERT OR IGNORE INTO pick_results
-                  (edge_id, player_id, game_id, stat_type, line_score, actual_stat,
-                   model_direction, result, edge_pct, tier, clv_delta, source)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'live')
-            """, (
-                edge["id"], edge["player_id"], edge["game_id"], edge["stat_type"],
-                line, actual, direction, result,
-                edge["edge_pct"], edge["tier"], clv_delta,
-            ))
-            settled += 1
+        settled  = _settle_edges(conn, pp_edges, 'live')
+        settled += _settle_edges(conn, ud_edges, 'live_underdog')
 
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)

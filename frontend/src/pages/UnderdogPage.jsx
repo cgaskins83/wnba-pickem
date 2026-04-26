@@ -42,7 +42,7 @@ export default function UnderdogPage() {
         <div className="text-gray-500 text-sm py-8 text-center">Loading board...</div>
       ) : rows.length === 0 ? (
         <div className="text-gray-500 text-sm py-12 text-center">
-          No picks available. Paste your Underdog Bearer token in Settings and hit Fetch Underdog Lines.
+          No picks available. Set your Underdog credentials in Settings and hit Fetch Underdog Lines.
         </div>
       ) : (
         <div className="overflow-x-auto">

@@ -13,7 +13,7 @@ def get_edges(
 ):
     with get_conn() as conn:
         cur = conn.cursor()
-        conditions = ["pe.tier != 'NONE'"]
+        conditions = ["pe.tier != 'NONE'", "date(pe.game_time) >= date('now')"]
         params = []
 
         if tier:
