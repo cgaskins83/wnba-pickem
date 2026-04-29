@@ -88,28 +88,34 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
         player = cur.fetchone()
         team_id = player["team_id"]
 
-        is_home = int(game["home_team_id"] == team_id)
-        opp_id  = game["away_team_id"] if is_home else game["home_team_id"]
+        if game:
+            is_home = int(game["home_team_id"] == team_id)
+            opp_id  = game["away_team_id"] if is_home else game["home_team_id"]
 
-        # implied_total: use stored value, fall back to team's rolling avg pts scored
-        raw_implied = game["home_implied_total"] if is_home else game["away_implied_total"]
-        if raw_implied:
-            implied_total = float(raw_implied)
+            # implied_total: use stored value, fall back to team's rolling avg pts scored
+            raw_implied = game["home_implied_total"] if is_home else game["away_implied_total"]
+            if raw_implied:
+                implied_total = float(raw_implied)
+            else:
+                cur.execute("""
+                    SELECT ROUND(AVG(
+                        CASE WHEN g2.home_team_id = ? THEN g2.home_score ELSE g2.away_score END
+                    ), 1) AS avg_pts
+                    FROM games g2
+                    WHERE (g2.home_team_id = ? OR g2.away_team_id = ?)
+                      AND g2.status = 'final' AND g2.game_time < ?
+                      AND g2.season = ?
+                """, (team_id, team_id, team_id, game["game_time"], game["season"]))
+                r = cur.fetchone()
+                implied_total = float(r["avg_pts"]) if r and r["avg_pts"] else 80.0
+
+            pace = float(game["pace"] or 83.0)
         else:
-            cur.execute("""
-                SELECT ROUND(AVG(
-                    CASE WHEN g2.home_team_id = ? THEN g2.home_score ELSE g2.away_score END
-                ), 1) AS avg_pts
-                FROM games g2
-                WHERE (g2.home_team_id = ? OR g2.away_team_id = ?)
-                  AND g2.status = 'final' AND g2.game_time < ?
-                  AND g2.season = ?
-            """, (team_id, team_id, team_id, game["game_time"], game["season"]))
-            r = cur.fetchone()
-            implied_total = float(r["avg_pts"]) if r and r["avg_pts"] else 80.0
-
-        # pace: use stored value, fall back to WNBA average (~83 possessions/game)
-        pace = float(game["pace"] or 83.0)
+            # game_id unknown (preseason game not yet ingested from ESPN) — use neutral defaults
+            is_home     = 0
+            opp_id      = None
+            implied_total = 80.0
+            pace          = 83.0
 
         # Back-to-back: compare to previous game time
         cur.execute("""

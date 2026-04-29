@@ -8,7 +8,8 @@ export const fmtTime = (d) => d ? format(parseISO(d), 'h:mm a') : '—'
 export const fmtDateTime = (d) => d ? format(parseISO(d), 'MMM d h:mm a') : '—'
 
 // Canonical tier labels are A / B / C / NONE throughout all services
-export const TIER_DISPLAY = { A: 'Elite', B: 'Solid', C: 'Marginal', NONE: 'No Edge' }
+// A = Play (strong edge ≥9%), B = Monitor (5–9%), C = Skip (3–5%)
+export const TIER_DISPLAY = { A: 'Play', B: 'Monitor', C: 'Skip', NONE: 'No Edge' }
 
 export const tierColor = (tier) => ({
   A: 'badge-a',

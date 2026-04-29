@@ -13,7 +13,13 @@ def get_edges(
 ):
     with get_conn() as conn:
         cur = conn.cursor()
-        conditions = ["ue.tier != 'NONE'", "date(ue.game_time) >= date('now')"]
+        conditions = [
+            "ue.tier != 'NONE'",
+            # Include games that are 'today' in US time: UTC midnight through 7 AM UTC next day
+            # (covers games up to ~3 AM ET / midnight PT — no WNBA game starts later)
+            "ue.game_time >= date('now') || 'T00:00:00'",
+            "ue.game_time <  date('now', '+1 day') || 'T07:00:00'",
+        ]
         params = []
 
         if tier:

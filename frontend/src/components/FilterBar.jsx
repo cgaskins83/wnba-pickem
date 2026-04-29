@@ -16,7 +16,9 @@ export function BoardFilterBar({ filters, onChange }) {
       </select>
       <select className="input text-sm" value={filters.tier || ''} onChange={set('tier')}>
         <option value="">All Tiers</option>
-        {['A', 'B', 'C'].map(t => <option key={t} value={t}>{t}-Tier</option>)}
+        <option value="A">Play (A-tier)</option>
+        <option value="B">Monitor (B-tier)</option>
+        <option value="C">Skip (C-tier)</option>
       </select>
       <input
         className="input text-sm w-28"

@@ -298,8 +298,7 @@ def compute_edges(stored_lines: list):
                 game_id = row["id"] if row else None
 
         if not game_id:
-            logger.debug(f"No game found for UD player {item['player_id']} at {item['game_time']}")
-            continue
+            logger.debug(f"No DB game for UD player {item['player_id']} at {item['game_time']} — storing edge without game_id")
 
         try:
             pred = predict_single(

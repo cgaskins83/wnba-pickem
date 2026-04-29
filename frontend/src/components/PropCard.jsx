@@ -57,7 +57,7 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
           {/* Right: metrics */}
           <div className="flex flex-col items-end gap-1.5 shrink-0">
             <span className={clsx('text-xs font-semibold px-2 py-0.5 rounded-full border', tierClass)}>
-              {pred.confidence_tier === 'A' ? 'A-Tier' : pred.confidence_tier === 'B' ? 'B-Tier' : 'C-Tier'}
+              {pred.confidence_tier === 'A' ? 'PLAY' : pred.confidence_tier === 'B' ? 'Monitor' : 'Skip'}
             </span>
             <span className={clsx('font-mono text-sm font-bold', edgeColor(Math.abs(edgePct)))}>
               {fmtEdge(edgePct)} edge
