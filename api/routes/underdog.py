@@ -79,6 +79,65 @@ def fetch_underdog_sync():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/underdog/debug")
+def debug_fetch():
+    """Diagnose why Underdog fetch produces no picks — returns step-by-step results."""
+    from etl.underdog_client import login_and_get_token, fetch_lines, parse_and_store_lines, STAT_MAP
+    from db import get_conn as _gc
+
+    result = {}
+
+    # Step 1: login
+    token = login_and_get_token()
+    result["login"] = "ok" if token else "FAILED — check email/password in Settings"
+    result["token_prefix"] = token[:12] + "..." if token else None
+    if not token:
+        return result
+
+    # Step 2: fetch raw lines
+    try:
+        data = fetch_lines()
+    except Exception as e:
+        result["fetch"] = f"FAILED: {e}"
+        return result
+
+    raw_lines = data.get("over_under_lines", [])
+    result["raw_lines_returned"] = len(raw_lines)
+    result["top_level_keys"] = list(data.keys())
+
+    if not raw_lines:
+        result["fetch"] = "API returned 0 lines — endpoint may have changed or no WNBA lines posted yet"
+        # Show a sample of what came back to help debug
+        result["sample_data"] = {k: (v[:2] if isinstance(v, list) else str(v)[:200])
+                                  for k, v in data.items()}
+        return result
+
+    # Step 3: show a sample raw line so we can see field names
+    result["sample_line"] = raw_lines[0] if raw_lines else None
+
+    # Step 4: check stat mapping hits
+    stat_hits = {}
+    for line in raw_lines:
+        raw = (line.get("over_under") or line.get("stat_value") or "").lower().strip()
+        mapped = STAT_MAP.get(raw, "UNMAPPED")
+        stat_hits[raw] = stat_hits.get(raw, 0) + 1
+    result["stat_types_seen"] = stat_hits
+
+    # Step 5: parse without storing (count matches)
+    try:
+        stored = parse_and_store_lines(data)
+        result["lines_stored"] = len(stored)
+    except Exception as e:
+        result["parse_error"] = str(e)
+
+    # Step 6: check DB player count
+    with _gc() as conn:
+        n = conn.execute("SELECT COUNT(*) AS n FROM players").fetchone()["n"]
+        result["db_players"] = n
+
+    return result
+
+
 class TokenUpdate(BaseModel):
     token: str
 

@@ -7,12 +7,16 @@ import { BoardFilterBar } from '../components/FilterBar'
 
 export default function BoardPage() {
   const [filters, setFilters] = useState({})
+  const [selectedGameId, setSelectedGameId] = useState(null)
+
+  const activeFilters = {
+    ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
+    ...(selectedGameId ? { game_id: selectedGameId } : {}),
+  }
 
   const { data: predictions, isLoading, refetch } = useQuery({
-    queryKey: ['predictions', filters],
-    queryFn: () => api.getPredictions(
-      Object.fromEntries(Object.entries(filters).filter(([, v]) => v))
-    ),
+    queryKey: ['predictions', activeFilters],
+    queryFn: () => api.getPredictions(activeFilters),
     refetchInterval: 5 * 60_000,
   })
 
@@ -42,6 +46,7 @@ export default function BoardPage() {
           <h1 className="text-2xl font-bold text-white">Today's Board</h1>
           <div className="text-sm text-gray-400 mt-0.5">
             {games?.length || 0} games · {preds.length} props
+            {selectedGameId && <span className="ml-1 text-brand-400">· filtered</span>}
           </div>
         </div>
         <div className="flex gap-2">
@@ -60,17 +65,28 @@ export default function BoardPage() {
         </div>
       </div>
 
-      {/* Today's games strip */}
+      {/* Today's games strip — click to filter props by game */}
       {games?.length > 0 && (
         <div className="flex gap-2 overflow-x-auto pb-1">
-          {games.map(g => (
-            <div key={g.id} className="card-sm shrink-0 text-xs text-center min-w-[120px]">
-              <div className="font-medium text-white">{g.away_abbr} @ {g.home_abbr}</div>
-              <div className="text-gray-500 mt-0.5">
-                {new Date(g.game_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </div>
-            </div>
-          ))}
+          {games.map(g => {
+            const isSelected = selectedGameId === g.id
+            return (
+              <button
+                key={g.id}
+                onClick={() => setSelectedGameId(isSelected ? null : g.id)}
+                className={`shrink-0 text-xs text-center min-w-[120px] rounded-lg px-3 py-2 border transition-colors ${
+                  isSelected
+                    ? 'bg-brand-500 border-brand-400 text-white'
+                    : 'bg-surface-800 border-surface-700 text-gray-300 hover:border-brand-500'
+                }`}
+              >
+                <div className="font-medium">{g.away_abbr} @ {g.home_abbr}</div>
+                <div className={`mt-0.5 ${isSelected ? 'text-brand-100' : 'text-gray-500'}`}>
+                  {new Date(g.game_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </div>
+              </button>
+            )
+          })}
         </div>
       )}
 
