@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Save, Eye, EyeOff, AlertTriangle, CheckCircle, RefreshCw, Download, BarChart2 } from 'lucide-react'
+import { Save, Eye, EyeOff, AlertTriangle, CheckCircle, RefreshCw, Download, BarChart2, Brain } from 'lucide-react'
 import { api } from '../utils/api'
 
 export default function SettingsPage() {
@@ -341,6 +341,19 @@ function DailyControls() {
       <h2 className="text-base font-semibold text-white">Daily Controls</h2>
 
       <div className="space-y-3">
+        {/* Model */}
+        <div>
+          <p className="text-xs text-gray-500 mb-2">Model — train before first use or weekly</p>
+          <button
+            onClick={() => run('train', api.trainSync)}
+            disabled={statuses.train === 'loading'}
+            className={`w-full flex items-center gap-2 px-4 py-3 rounded-lg border text-sm font-medium transition-colors ${btn('train')}`}
+          >
+            <Brain size={14} className={statuses.train === 'loading' ? 'animate-pulse' : ''} />
+            {label('train', 'Train Model')}
+          </button>
+        </div>
+
         {/* Morning */}
         <div>
           <p className="text-xs text-gray-500 mb-2">Morning — before games</p>
