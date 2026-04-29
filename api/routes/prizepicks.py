@@ -46,6 +46,10 @@ def get_edges(
                 ELSE g.home_team_id
             END
             WHERE {where}
+              AND pe.id IN (
+                SELECT MAX(id) FROM prizepicks_edges
+                GROUP BY player_id, stat_type, game_id
+              )
             ORDER BY
               CASE pe.tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END,
               pe.edge_pct DESC

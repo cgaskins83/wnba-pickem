@@ -24,37 +24,46 @@ def list_predictions(
 ):
     with get_conn() as conn:
         cur = conn.cursor()
-        conditions = ["pred.confidence_tier != 'NONE'"]
-        params = []
 
+        # Dedup: keep only the latest prediction per (player, stat, game)
+        dedup_conditions = ["confidence_tier != 'NONE'"]
         if tier:
-            conditions.append("pred.confidence_tier = ?")
-            params.append(tier.upper())
+            dedup_conditions.append(f"confidence_tier = '{tier.upper()}'")
         if stat_type:
-            conditions.append("pred.stat_type = ?")
-            params.append(stat_type.upper())
+            dedup_conditions.append(f"stat_type = '{stat_type.upper()}'")
         if game_id:
-            conditions.append("pred.game_id = ?")
-            params.append(game_id)
+            dedup_conditions.append(f"game_id = {int(game_id)}")
+        dedup_where = " AND ".join(dedup_conditions)
 
-        where = " AND ".join(conditions)
-        params.append(limit)
+        params = [limit]
 
         cur.execute(f"""
-            SELECT pred.id, pred.stat_type, pred.line_score, pred.model_prob,
-                   pred.edge_pct, pred.confidence_tier, pred.model_direction,
-                   pred.kelly_half, pred.ev_per_unit, pred.created_at,
-                   p.name AS player_name,
+            SELECT pred.id, pred.player_id, pred.stat_type, pred.line_score,
+                   pred.model_prob, pred.edge_pct, pred.confidence_tier,
+                   pred.model_direction,
+                   pred.kelly_full, pred.kelly_half, pred.kelly_quarter,
+                   pred.ev_per_unit, pred.model_version, pred.created_at,
+                   p.name AS player_name, p.position,
+                   t.abbreviation  AS team_abbr,
                    g.game_time,
-                   ht.abbreviation AS home_abbr,
-                   at2.abbreviation AS away_abbr
+                   CASE WHEN g.home_team_id = p.team_id
+                        THEN at2.abbreviation
+                        ELSE ht.abbreviation
+                   END AS opp_abbr
             FROM predictions pred
-            JOIN players p   ON p.id   = pred.player_id
-            JOIN games g     ON g.id   = pred.game_id
-            JOIN teams ht    ON ht.id  = g.home_team_id
+            JOIN players p   ON p.id  = pred.player_id
+            JOIN teams t     ON t.id  = p.team_id
+            JOIN games g     ON g.id  = pred.game_id
+            JOIN teams ht    ON ht.id = g.home_team_id
             JOIN teams at2   ON at2.id = g.away_team_id
-            WHERE {where}
-            ORDER BY pred.edge_pct DESC, pred.created_at DESC
+            WHERE pred.id IN (
+                SELECT MAX(id) FROM predictions
+                WHERE {dedup_where}
+                GROUP BY player_id, stat_type, game_id
+            )
+            AND g.game_time >= date('now') || 'T00:00:00'
+            AND g.game_time <  date('now', '+1 day') || 'T07:00:00'
+            ORDER BY pred.edge_pct DESC
             LIMIT ?
         """, params)
         rows = cur.fetchall()
