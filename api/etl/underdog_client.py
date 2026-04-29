@@ -172,9 +172,15 @@ def fetch_lines() -> dict:
         return {}
 
     r.raise_for_status()
+
+    result = r.json()
+    if not isinstance(result, dict):
+        logger.error(f"Underdog API returned unexpected type {type(result).__name__}: {str(result)[:200]}")
+        return {}
+
     _upsert_status("underdog_cookie_status", "active")
     _upsert_status("last_ud_fetch", datetime.utcnow().isoformat())
-    return r.json()
+    return result
 
 
 def parse_and_store_lines(data: dict) -> list:

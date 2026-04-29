@@ -117,14 +117,14 @@ def debug_fetch():
         result["auth_error"] = str(e)
         return result
 
-    result["login"] = "ok" if token else "FAILED — check auth_response above"
+    result["login"] = "ok" if token else "FAILED (Cloudflare blocked) — using stored token fallback"
     result["token_prefix"] = token[:12] + "..." if token else None
-    if not token:
-        return result
 
-    # Step 2: fetch raw lines
+    # Step 2: fetch raw lines (uses stored token fallback if login failed)
     try:
         data = fetch_lines()
+        result["fetch_status"] = "ok" if data else "returned empty"
+        result["fetch_top_keys"] = list(data.keys()) if data else []
     except Exception as e:
         result["fetch"] = f"FAILED: {e}"
         return result
