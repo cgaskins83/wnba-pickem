@@ -85,11 +85,39 @@ def debug_fetch():
     from etl.underdog_client import login_and_get_token, fetch_lines, parse_and_store_lines, STAT_MAP
     from db import get_conn as _gc
 
+    import httpx
+    from etl.underdog_client import UD_AUTH, UD_AUD, UD_CLIENT, _get_stored
+
     result = {}
 
-    # Step 1: login
-    token = login_and_get_token()
-    result["login"] = "ok" if token else "FAILED — check email/password in Settings"
+    # Step 1: check stored credentials
+    email    = _get_stored("underdog_email")
+    password = _get_stored("underdog_password")
+    result["has_email"]    = bool(email)
+    result["has_password"] = bool(password)
+
+    if not email or not password:
+        result["login"] = "FAILED — credentials not stored"
+        return result
+
+    # Step 2: attempt Auth0 login and show raw response
+    try:
+        r = httpx.post(UD_AUTH, json={
+            "grant_type": "password",
+            "username":   email,
+            "password":   password,
+            "audience":   UD_AUD,
+            "client_id":  UD_CLIENT,
+            "scope":      "offline_access",
+        }, headers={"Content-Type": "application/json"}, timeout=15)
+        result["auth_status"] = r.status_code
+        result["auth_response"] = r.text[:300]
+        token = r.json().get("access_token", "") if r.status_code == 200 else ""
+    except Exception as e:
+        result["auth_error"] = str(e)
+        return result
+
+    result["login"] = "ok" if token else "FAILED — check auth_response above"
     result["token_prefix"] = token[:12] + "..." if token else None
     if not token:
         return result
