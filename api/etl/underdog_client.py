@@ -18,8 +18,11 @@ from etl.injury_feed import normalize_name, is_risky
 
 logger = logging.getLogger(__name__)
 
-UD_BASE = "https://api.underdogfantasy.com"
-UD_AUTH = "https://api.underdogfantasy.com/v2/user_sessions"
+UD_BASE    = "https://api.underdogfantasy.com"
+# Auth0 Resource Owner Password grant (derived from JWT iss/azp/aud fields)
+UD_AUTH    = "https://login.underdogsports.com/oauth/token"
+UD_AUD     = "https://api.underdogfantasy.com"
+UD_CLIENT  = "cQvYz1T2BAFbix4dYR37dyD9O0Thf1s6"
 
 # Underdog stat_value key → internal stat code
 # These are the `over_under` field values returned by Underdog
@@ -89,21 +92,24 @@ def login_and_get_token() -> str:
     try:
         r = httpx.post(
             UD_AUTH,
-            json={"user_session": {"email": email, "password": password}},
+            json={
+                "grant_type": "password",
+                "username":   email,
+                "password":   password,
+                "audience":   UD_AUD,
+                "client_id":  UD_CLIENT,
+                "scope":      "offline_access",
+            },
             headers={
-                "User-Agent":       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-                "Accept":           "application/json",
-                "Content-Type":     "application/json",
-                "client-device-id": _DEVICE_ID,
-                "Origin":           "https://underdogfantasy.com",
+                "User-Agent":   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+                "Accept":       "application/json",
+                "Content-Type": "application/json",
             },
             timeout=15,
         )
         if r.status_code == 200:
             data  = r.json()
-            token = (data.get("token") or
-                     data.get("access_token") or
-                     data.get("data", {}).get("token") or "")
+            token = data.get("access_token") or data.get("token") or ""
             if token:
                 _upsert_status("underdog_token", token)
                 _upsert_status("underdog_token_updated_at", datetime.utcnow().isoformat())
