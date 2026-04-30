@@ -31,7 +31,7 @@ export default function PrizePicksPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">PrizePicks Live Board</h1>
           <div className="text-sm text-gray-400">
-            {rows.length} picks · {lastFetch ? `Updated ${new Date(lastFetch).toLocaleTimeString()}` : 'No data yet'}
+            {rows.length} picks · {lastFetch ? `Updated ${new Date(lastFetch + 'Z').toLocaleTimeString()}` : 'No data yet'}
           </div>
         </div>
       </div>

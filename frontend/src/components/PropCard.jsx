@@ -50,7 +50,7 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
               </span>
             </div>
             <div className="text-xs text-gray-500 mt-0.5">
-              vs {pred.opp_abbr} · {pred.game_time ? new Date(pred.game_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+              vs {pred.opp_abbr} · {pred.game_time ? new Date(pred.game_time + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
             </div>
           </div>
 

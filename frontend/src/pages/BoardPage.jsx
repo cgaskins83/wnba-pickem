@@ -82,7 +82,7 @@ export default function BoardPage() {
               >
                 <div className="font-medium">{g.away_abbr} @ {g.home_abbr}</div>
                 <div className={`mt-0.5 ${isSelected ? 'text-brand-100' : 'text-gray-500'}`}>
-                  {new Date(g.game_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {new Date(g.game_time + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </div>
               </button>
             )
