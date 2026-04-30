@@ -5,7 +5,7 @@ import clsx from 'clsx'
 import { api } from '../utils/api'
 import { fmtStat, fmtEdge, fmtProb, STAT_LABELS } from '../utils/format'
 
-const PLATFORMS = ['PrizePicks', 'Underdog']
+const PLATFORMS = ['PrizePicks', 'ParlayPlay', 'Chalkboard', 'Dabble', 'Other']
 
 // Simple correlation warning: same team + same game
 function detectCorrelations(picks) {
