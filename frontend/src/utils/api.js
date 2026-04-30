@@ -20,6 +20,7 @@ export const api = {
   runSlate:       () => req('/api/predictions/run-slate', { method: 'POST' }),
   getModels:      () => req('/api/models'),
   trainSync:      () => req('/api/train-sync', { method: 'POST' }),
+  checkLine:      (body) => req('/api/predictions/predict', { method: 'POST', body: JSON.stringify(body) }),
 
   // PrizePicks
   getPPEdges:   (params = {}) => req(`/api/prizepicks/edges?${new URLSearchParams(params)}`),

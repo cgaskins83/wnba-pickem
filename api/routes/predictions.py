@@ -8,7 +8,7 @@ router = APIRouter()
 
 class PredictRequest(BaseModel):
     player_id: int
-    game_id: int
+    game_id: Optional[int] = None
     stat_type: str
     line_score: float
     prop_line_id: Optional[int] = None
