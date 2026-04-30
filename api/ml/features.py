@@ -43,24 +43,26 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
     with get_conn() as conn:
         cur = conn.cursor()
 
-        # Last 10 cleaned game logs
+        # Last 10 cleaned game logs (exclude current game if known)
+        game_filter = "AND g.id != ?" if game_id else ""
+        params = [player_id] + ([game_id] if game_id else [])
         cur.execute(f"""
             SELECT pl.{col} AS val, pl.is_home, pl.minutes, pl.usage_rate,
                    g.game_time
             FROM player_logs pl
             JOIN games g ON g.id = pl.game_id
             WHERE pl.player_id = ?
-              AND g.id != ?
+              {game_filter}
               AND pl.exclude_blowout = 0
               AND pl.exclude_injury_out = 0
               AND pl.{col} IS NOT NULL
             ORDER BY g.game_time DESC
             LIMIT 10
-        """, (player_id, game_id))
+        """, params)
         logs = cur.fetchall()
 
-        if len(logs) < 1:
-            raise ValueError(f"No game logs found for player {player_id} — player may be too new or inactive")
+        if len(logs) < 3:
+            raise ValueError(f"Not enough game logs for player {player_id}")
 
         vals = [float(r["val"]) for r in logs]
         l3  = float(np.mean(vals[:3]))   # np.mean handles < 3 elements fine
