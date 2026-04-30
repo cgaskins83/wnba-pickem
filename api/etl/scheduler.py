@@ -24,16 +24,29 @@ def nightly_etl():
     logger.info("Nightly ETL complete")
 
 
-def prizepicks_morning():
-    from etl.prizepicks_client import run_prizepicks_fetch
-    logger.info("9am PrizePicks fetch")
-    run_prizepicks_fetch()
+def _run_slate_quietly():
+    try:
+        from ml.predictor import run_slate_predictions
+        run_slate_predictions()
+        logger.info("Slate predictions updated")
+    except Exception as e:
+        logger.warning(f"Slate predictions skipped: {e}")
 
 
-def prizepicks_midday():
+def prizepicks_fetch(label: str = ""):
     from etl.prizepicks_client import run_prizepicks_fetch
-    logger.info("12pm PrizePicks fetch")
+    logger.info(f"PrizePicks fetch ({label})")
     run_prizepicks_fetch()
+    _run_slate_quietly()
+
+
+def underdog_fetch(label: str = ""):
+    from etl.underdog_client import run_underdog_fetch
+    logger.info(f"Underdog fetch ({label})")
+    try:
+        run_underdog_fetch()
+    except Exception as e:
+        logger.warning(f"Underdog fetch error: {e}")
 
 
 def nightly_reconcile():
@@ -169,13 +182,40 @@ def initial_historical_load():
 def start_scheduler() -> BackgroundScheduler:
     scheduler = BackgroundScheduler(timezone="America/New_York")
 
-    scheduler.add_job(nightly_etl,        CronTrigger(hour=2,  minute=0),  id="nightly_etl",       replace_existing=True)
-    scheduler.add_job(nightly_reconcile,  CronTrigger(hour=2,  minute=30), id="nightly_reconcile", replace_existing=True)
-    scheduler.add_job(prizepicks_morning, CronTrigger(hour=9,  minute=0),  id="pp_morning",         replace_existing=True)
-    scheduler.add_job(prizepicks_midday,  CronTrigger(hour=12, minute=0),  id="pp_midday",          replace_existing=True)
-    scheduler.add_job(weekly_retrain,      CronTrigger(day_of_week="mon", hour=4,  minute=0), id="weekly_retrain",   replace_existing=True)
-    scheduler.add_job(weekly_roster_sync, CronTrigger(day_of_week="wed", hour=5,  minute=0), id="weekly_roster",    replace_existing=True)
-    scheduler.add_job(weekly_backup,      CronTrigger(day_of_week="sun", hour=3,  minute=0), id="weekly_backup",    replace_existing=True)
+    # Nightly maintenance
+    scheduler.add_job(nightly_etl,       CronTrigger(hour=2,  minute=0),  id="nightly_etl",       replace_existing=True)
+    scheduler.add_job(nightly_reconcile, CronTrigger(hour=2,  minute=30), id="nightly_reconcile", replace_existing=True)
+
+    # PrizePicks — fetch lines + update slate 4x per day ET
+    for hour, label, job_id in [
+        (9,  "9am",  "pp_0900"),
+        (12, "12pm", "pp_1200"),
+        (15, "3pm",  "pp_1500"),
+        (18, "6pm",  "pp_1800"),
+    ]:
+        scheduler.add_job(
+            prizepicks_fetch, CronTrigger(hour=hour, minute=0),
+            id=job_id, replace_existing=True,
+            kwargs={"label": label},
+        )
+
+    # Underdog — same schedule (uses stored token; no-ops gracefully if expired)
+    for hour, label, job_id in [
+        (9,  "9am",  "ud_0900"),
+        (12, "12pm", "ud_1200"),
+        (15, "3pm",  "ud_1500"),
+        (18, "6pm",  "ud_1800"),
+    ]:
+        scheduler.add_job(
+            underdog_fetch, CronTrigger(hour=hour, minute=15),
+            id=job_id, replace_existing=True,
+            kwargs={"label": label},
+        )
+
+    # Weekly maintenance
+    scheduler.add_job(weekly_retrain,    CronTrigger(day_of_week="mon", hour=4, minute=0), id="weekly_retrain",  replace_existing=True)
+    scheduler.add_job(weekly_roster_sync,CronTrigger(day_of_week="wed", hour=5, minute=0), id="weekly_roster",   replace_existing=True)
+    scheduler.add_job(weekly_backup,     CronTrigger(day_of_week="sun", hour=3, minute=0), id="weekly_backup",   replace_existing=True)
 
     scheduler.start()
     logger.info("Background scheduler started")
