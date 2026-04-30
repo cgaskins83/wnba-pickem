@@ -59,11 +59,11 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
         """, (player_id, game_id))
         logs = cur.fetchall()
 
-        if len(logs) < 3:
-            raise ValueError(f"Not enough game logs for player {player_id}")
+        if len(logs) < 1:
+            raise ValueError(f"No game logs found for player {player_id} — player may be too new or inactive")
 
         vals = [float(r["val"]) for r in logs]
-        l3  = float(np.mean(vals[:3]))
+        l3  = float(np.mean(vals[:3]))   # np.mean handles < 3 elements fine
         l5  = float(np.mean(vals[:5])) if len(vals) >= 5 else l3
         l10 = float(np.mean(vals))
         season_avg = l10
