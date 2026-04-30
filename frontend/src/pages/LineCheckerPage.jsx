@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { Search, ChevronDown } from 'lucide-react'
+import { Search, ChevronDown, Trash2 } from 'lucide-react'
 import clsx from 'clsx'
 import { api } from '../utils/api'
 import { fmtEdge, fmtProb, STAT_LABELS } from '../utils/format'
@@ -163,11 +163,12 @@ export default function LineCheckerPage() {
                 <th className="text-right px-4 py-3">Prob</th>
                 <th className="text-right px-4 py-3">Edge</th>
                 <th className="text-center px-4 py-3">Tier</th>
+                <th className="px-4 py-3" />
               </tr>
             </thead>
             <tbody>
               {results.map(r => (
-                <tr key={r.id} className="border-b border-surface-700/50 hover:bg-surface-700/30">
+                <tr key={r.id} className="border-b border-surface-700/50 hover:bg-surface-700/30 group">
                   <td className="px-4 py-3">
                     <div className="font-medium text-white">{r.player}</div>
                     <div className="text-xs text-gray-500">{r.team}</div>
@@ -188,6 +189,14 @@ export default function LineCheckerPage() {
                     <span className={clsx('text-xs font-semibold px-2 py-0.5 rounded-full border', TIER_STYLE[r.tier] || TIER_STYLE.NONE)}>
                       {TIER_LABEL[r.tier] || r.tier}
                     </span>
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      onClick={() => setResults(prev => prev.filter(x => x.id !== r.id))}
+                      className="opacity-0 group-hover:opacity-100 text-gray-600 hover:text-red-400 transition-opacity"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </td>
                 </tr>
               ))}
