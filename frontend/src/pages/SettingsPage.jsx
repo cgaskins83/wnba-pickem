@@ -265,8 +265,8 @@ export default function SettingsPage() {
         <div className="border-t border-surface-600 pt-4 space-y-3">
           <p className="text-xs text-gray-400 font-medium">1-click token capture <span className="text-brand-400">(easiest)</span></p>
           <p className="text-xs text-gray-500">
-            Drag the button to your bookmarks bar (once). Then each session: go to Underdog, click the bookmark → you'll see "Active!" →
-            refresh the Underdog page → you'll see "Token sent!" → go fetch Underdog on your board.
+            Drag the button to your bookmarks bar (once). Then each session: go to Underdog, click the bookmark → "Active!" →
+            click any player or navigate to another section (do NOT refresh) → "Token sent!" → fetch Underdog on your board.
           </p>
           <UnderdogBookmarklet />
         </div>
@@ -317,7 +317,7 @@ export default function SettingsPage() {
 function UnderdogBookmarklet() {
   const apiBase = import.meta.env.VITE_API_URL || window.location.origin
 
-  const code = `(function(){var A='${apiBase}',sent=false;function send(tok){if(sent)return;sent=true;fetch(A+'/api/underdog/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:tok})}).then(function(){alert('✅ Token sent! Go fetch Underdog on your board.');}).catch(function(e){alert('Failed: '+e);});}var of=window.fetch;window.fetch=function(u,p){p=p||{};var h=p.headers||{},a;if(h instanceof Headers){a=h.get('Authorization');}else{a=h['Authorization']||h['authorization']||'';}if(a&&a.startsWith('Bearer ')&&String(u).includes('underdogfantasy.com')){send(a.replace('Bearer ','').trim());}return of.apply(this,arguments);};var ox=XMLHttpRequest.prototype.open,os=XMLHttpRequest.prototype.setRequestHeader;XMLHttpRequest.prototype.setRequestHeader=function(n,v){if(n.toLowerCase()==='authorization'&&v.startsWith('Bearer ')){send(v.replace('Bearer ','').trim());}return os.apply(this,arguments);};alert('🏀 Active! Now REFRESH this Underdog page and the token will be captured automatically.');})();`
+  const code = `(function(){var A='${apiBase}',sent=false;function send(tok){if(sent)return;sent=true;fetch(A+'/api/underdog/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:tok})}).then(function(){alert('✅ Token sent! Go fetch Underdog on your board.');}).catch(function(e){alert('Failed: '+e);});}var of=window.fetch;window.fetch=function(u,p){p=p||{};var h=p.headers||{},a;if(h instanceof Headers){a=h.get('Authorization');}else{a=h['Authorization']||h['authorization']||'';}if(a&&a.startsWith('Bearer ')&&String(u).includes('underdogfantasy.com')){send(a.replace('Bearer ','').trim());}return of.apply(this,arguments);};var ox=XMLHttpRequest.prototype.open,os=XMLHttpRequest.prototype.setRequestHeader;XMLHttpRequest.prototype.setRequestHeader=function(n,v){if(n.toLowerCase()==='authorization'&&v.startsWith('Bearer ')){send(v.replace('Bearer ','').trim());}return os.apply(this,arguments);};alert('🏀 Active! Now click on any player or navigate to another section in Underdog. Do NOT refresh.');})();`
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-lg bg-surface-700/50 border border-surface-600">
