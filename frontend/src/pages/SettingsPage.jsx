@@ -265,8 +265,8 @@ export default function SettingsPage() {
         <div className="border-t border-surface-600 pt-4 space-y-3">
           <p className="text-xs text-gray-400 font-medium">1-click token capture <span className="text-brand-400">(easiest)</span></p>
           <p className="text-xs text-gray-500">
-            Drag the button below to your bookmarks bar. When you're on the Underdog site, click it once —
-            it silently captures your active token and sends it here. Do this once per session before checking the board.
+            Drag the button below to your bookmarks bar. Then: go to Underdog, click the bookmark, then click any pick on the page.
+            You'll get a popup saying "Token sent!" Do this once per session before checking the board.
           </p>
           <UnderdogBookmarklet />
         </div>
@@ -317,7 +317,7 @@ export default function SettingsPage() {
 function UnderdogBookmarklet() {
   const apiBase = import.meta.env.VITE_API_URL || window.location.origin
 
-  const code = `(function(){var A='${apiBase}',o=window.fetch;window.fetch=function(u,p){p=p||{};var h=p.headers||{},a;if(h instanceof Headers){a=h.get('Authorization');}else{a=h['Authorization']||h['authorization']||'';}if(a&&a.startsWith('Bearer ')&&String(u).includes('underdogfantasy.com')){o.call(window,A+'/api/underdog/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:a.replace('Bearer ','').trim()})}).then(function(){console.log('\u2705 UD token sent');}).catch(function(e){console.error(e);});window.fetch=o;}return o.apply(this,arguments);};console.log('\ud83c\udfc0 UD interceptor active');})();`
+  const code = `(function(){var A='${apiBase}',o=window.fetch;window.fetch=function(u,p){p=p||{};var h=p.headers||{},a;if(h instanceof Headers){a=h.get('Authorization');}else{a=h['Authorization']||h['authorization']||'';}if(a&&a.startsWith('Bearer ')&&String(u).includes('underdogfantasy.com')){o.call(window,A+'/api/underdog/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:a.replace('Bearer ','').trim()})}).then(function(){alert('Token sent to Pick\\'em app! You can close this tab.');window.fetch=o;}).catch(function(e){alert('Failed: '+e);window.fetch=o;});return o.apply(this,arguments);}return o.apply(this,arguments);};alert('Active! Now click any pick on Underdog to trigger capture.');})();`
 
   return (
     <div className="flex items-center gap-3 p-3 rounded-lg bg-surface-700/50 border border-surface-600">
