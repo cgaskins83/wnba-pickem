@@ -4,6 +4,7 @@ import { RefreshCw, Zap } from 'lucide-react'
 import { api } from '../utils/api'
 import PropCard from '../components/PropCard'
 import { BoardFilterBar } from '../components/FilterBar'
+import { fmtTime } from '../utils/format'
 
 export default function BoardPage() {
   const [filters, setFilters] = useState({})
@@ -82,7 +83,7 @@ export default function BoardPage() {
               >
                 <div className="font-medium">{g.away_abbr} @ {g.home_abbr}</div>
                 <div className={`mt-0.5 ${isSelected ? 'text-brand-100' : 'text-gray-500'}`}>
-                  {new Date(g.game_time + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {fmtTime(g.game_time)}
                 </div>
               </button>
             )

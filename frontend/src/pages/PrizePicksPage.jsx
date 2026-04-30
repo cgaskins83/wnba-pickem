@@ -4,7 +4,7 @@ import { TrendingUp, TrendingDown, ArrowUpDown } from 'lucide-react'
 import clsx from 'clsx'
 import { api } from '../utils/api'
 import { PPFilterBar } from '../components/FilterBar'
-import { fmtStat, fmtEdge, fmtProb, tierColor, edgeColor, STAT_LABELS } from '../utils/format'
+import { fmtStat, fmtEdge, fmtProb, fmtTime, tierColor, edgeColor, STAT_LABELS } from '../utils/format'
 import PlayerDrawer from '../components/PlayerDrawer'
 
 export default function PrizePicksPage() {
@@ -31,7 +31,7 @@ export default function PrizePicksPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">PrizePicks Live Board</h1>
           <div className="text-sm text-gray-400">
-            {rows.length} picks · {lastFetch ? `Updated ${new Date(lastFetch + 'Z').toLocaleTimeString()}` : 'No data yet'}
+            {rows.length} picks · {lastFetch ? `Updated ${fmtTime(lastFetch)}` : 'No data yet'}
           </div>
         </div>
       </div>

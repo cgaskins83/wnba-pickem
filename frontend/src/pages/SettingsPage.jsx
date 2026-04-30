@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Save, Eye, EyeOff, AlertTriangle, CheckCircle, RefreshCw, Download, BarChart2, Brain } from 'lucide-react'
+import { fmtTime } from '../utils/format'
 import { api } from '../utils/api'
 
 export default function SettingsPage() {
@@ -153,7 +154,7 @@ export default function SettingsPage() {
         </p>
 
         {lastFetch && (
-          <p className="text-xs text-gray-500">Last successful fetch: {new Date(lastFetch + 'Z').toLocaleString()}</p>
+          <p className="text-xs text-gray-500">Last successful fetch: {fmtTime(lastFetch)}</p>
         )}
 
         <div className="space-y-1">
@@ -210,7 +211,7 @@ export default function SettingsPage() {
         </div>
 
         {lastUdFetch && (
-          <p className="text-xs text-gray-500">Last fetch: {new Date(lastUdFetch + 'Z').toLocaleString()}</p>
+          <p className="text-xs text-gray-500">Last fetch: {fmtTime(lastUdFetch)}</p>
         )}
 
         {/* Auto-login (recommended) */}
