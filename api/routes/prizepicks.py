@@ -9,6 +9,7 @@ router = APIRouter()
 def get_edges(
     tier: str = Query(None),
     stat_type: str = Query(None),
+    odds_type: str = Query(None),
     limit: int = Query(50, le=200),
 ):
     with get_conn() as conn:
@@ -26,6 +27,9 @@ def get_edges(
         if stat_type:
             conditions.append("pe.stat_type = ?")
             params.append(stat_type.upper())
+        if odds_type:
+            conditions.append("COALESCE(pl.odds_type, 'standard') = ?")
+            params.append(odds_type.lower())
 
         where = " AND ".join(conditions)
         params.append(limit)

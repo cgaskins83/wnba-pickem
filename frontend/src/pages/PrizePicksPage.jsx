@@ -11,13 +11,14 @@ const SORT_KEYS = { edge: 'edge_pct', prob: 'model_prob', line: 'line_score' }
 
 export default function PrizePicksPage() {
   const [tier, setTier] = useState('')
+  const [oddsType, setOddsType] = useState('standard')
   const [selectedPlayer, setSelectedPlayer] = useState(null)
   const [sortBy, setSortBy] = useState('edge')
   const [sortDir, setSortDir] = useState('desc')
 
   const { data: board, isLoading } = useQuery({
-    queryKey: ['pp-board', tier],
-    queryFn: () => api.getPPBoard(tier ? { tier } : {}),
+    queryKey: ['pp-board', tier, oddsType],
+    queryFn: () => api.getPPBoard({ ...(tier ? { tier } : {}), ...(oddsType ? { odds_type: oddsType } : {}) }),
     refetchInterval: 5 * 60_000,
   })
 
@@ -57,7 +58,7 @@ export default function PrizePicksPage() {
         </div>
       </div>
 
-      <PPFilterBar tier={tier} onChange={setTier} />
+      <PPFilterBar tier={tier} onTierChange={setTier} oddsType={oddsType} onOddsTypeChange={setOddsType} />
 
       {isLoading ? (
         <div className="text-gray-500 text-sm py-8 text-center">Loading board...</div>

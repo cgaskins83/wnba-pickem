@@ -36,26 +36,50 @@ export function BoardFilterBar({ filters, onChange }) {
   )
 }
 
-export function PPFilterBar({ tier, onChange }) {
+const ODDS_TYPES = [
+  { key: 'standard', label: 'Standard' },
+  { key: 'goblin',   label: '👺 Goblin' },
+  { key: 'demon',    label: '😈 Demon' },
+  { key: '',         label: 'All' },
+]
+
+export function PPFilterBar({ tier, onTierChange, oddsType, onOddsTypeChange }) {
   return (
-    <div className="flex gap-1.5 flex-wrap">
-      {TIERS_PP.map(t => (
-        <button
-          key={t}
-          onClick={() => onChange(t)}
-          className={clsx(
-            'text-sm px-3 py-1 rounded-full border transition-colors font-medium',
-            tier === t
-              ? t === 'A' ? 'bg-amber-500/20 border-amber-500/50 text-amber-400'
-                : t === 'B' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
-                : t === 'C' ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-400'
-                : 'bg-brand-600/20 border-brand-500/50 text-brand-400'
-              : 'border-surface-600 text-gray-400 hover:text-gray-200'
-          )}
-        >
-          {t ? TIER_DISPLAY[t] : 'All'}
-        </button>
-      ))}
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-1.5 flex-wrap">
+        {TIERS_PP.map(t => (
+          <button
+            key={t}
+            onClick={() => onTierChange(t)}
+            className={clsx(
+              'text-sm px-3 py-1 rounded-full border transition-colors font-medium',
+              tier === t
+                ? t === 'A' ? 'bg-amber-500/20 border-amber-500/50 text-amber-400'
+                  : t === 'B' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
+                  : t === 'C' ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-400'
+                  : 'bg-brand-600/20 border-brand-500/50 text-brand-400'
+                : 'border-surface-600 text-gray-400 hover:text-gray-200'
+            )}
+          >
+            {t ? TIER_DISPLAY[t] : 'All'}
+          </button>
+        ))}
+        <div className="w-px bg-surface-600 mx-1" />
+        {ODDS_TYPES.map(o => (
+          <button
+            key={o.key}
+            onClick={() => onOddsTypeChange(o.key)}
+            className={clsx(
+              'text-sm px-3 py-1 rounded-full border transition-colors font-medium',
+              oddsType === o.key
+                ? 'bg-brand-600/20 border-brand-500/50 text-brand-400'
+                : 'border-surface-600 text-gray-400 hover:text-gray-200'
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
