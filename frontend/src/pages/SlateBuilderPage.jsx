@@ -32,13 +32,29 @@ export default function SlateBuilderPage() {
     queryFn: () => api.getPredictions({ tier: '' }),
   })
 
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings })
+  const bankroll   = parseFloat(settings?.bankroll || 1000)
+  const kellyFrac  = parseFloat(settings?.kelly_fraction || 0.25)
+
+  const PAYOUTS = { 2: 3, 3: 5, 4: 10, 5: 20, 6: 25 }
+
   const preds = (predictions || []).filter(p => !slate.find(s => s.id === p.id))
   const warnings = detectCorrelations(slate)
 
   const addPick = (pred) => setSlate(prev => [...prev, pred])
   const removePick = (id) => setSlate(prev => prev.filter(p => p.id !== id))
 
-  const combinedProb = slate.reduce((acc, p) => acc * parseFloat(p.model_prob || 0.5), 1)
+  const combinedProb = slate.reduce((acc, p) => {
+    const prob = parseFloat(p.model_prob || 0.5)
+    const eff  = p.model_direction === 'OVER' ? prob : 1 - prob
+    return acc * eff
+  }, 1)
+
+  const legs    = slate.length
+  const payout  = PAYOUTS[legs] ?? null
+  const kellyStake = payout
+    ? Math.max(0, (combinedProb * payout - 1) / (payout - 1)) * kellyFrac * bankroll
+    : 0
 
   return (
     <div className="space-y-4">
@@ -130,12 +146,39 @@ export default function SlateBuilderPage() {
           )}
 
           {slate.length >= 2 && (
-            <div className="card bg-surface-700/50 text-center">
-              <div className="text-xs text-gray-400">Combined Probability</div>
-              <div className="font-mono text-2xl font-bold text-brand-400 mt-1">
-                {(combinedProb * 100).toFixed(1)}%
+            <div className="card bg-surface-700/50">
+              <div className="grid grid-cols-2 gap-3 text-center">
+                <div>
+                  <div className="text-xs text-gray-400">Hit Probability</div>
+                  <div className="font-mono text-2xl font-bold text-brand-400 mt-0.5">
+                    {(combinedProb * 100).toFixed(1)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-gray-400">Payout</div>
+                  <div className="font-mono text-2xl font-bold text-white mt-0.5">
+                    {payout ? `${payout}x` : '—'}
+                  </div>
+                </div>
               </div>
-              <div className="text-xs text-gray-500 mt-1">{platform} · {slate.length} picks</div>
+              {payout && (
+                <div className="mt-3 pt-3 border-t border-surface-600 grid grid-cols-2 gap-3 text-center">
+                  <div>
+                    <div className="text-xs text-gray-400">EV per $100</div>
+                    <div className={clsx('font-mono text-sm font-bold mt-0.5',
+                      combinedProb * payout >= 1 ? 'text-emerald-400' : 'text-red-400')}>
+                      {combinedProb * payout >= 1 ? '+' : ''}{((combinedProb * payout - 1) * 100).toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-gray-400">Kelly Stake</div>
+                    <div className="font-mono text-sm font-bold text-white mt-0.5">
+                      {kellyStake > 0 ? `$${kellyStake.toFixed(2)}` : '—'}
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div className="text-xs text-gray-500 mt-3 text-center">{platform} · {legs}-man power play</div>
             </div>
           )}
         </div>

@@ -89,17 +89,33 @@ def optimize_slate(req: OptimizeRequest):
 
     best_combos = []
 
+    PAYOUT = {2: 3, 3: 5, 4: 10, 5: 20, 6: 25}
+    payout = PAYOUT.get(req.legs, 5)
+    KELLY_FRAC = 0.25
+
+    from collections import Counter
     for combo in combinations(candidates, req.legs):
         # Same-team correlation cap
-        from collections import Counter
         team_counts = Counter(leg["team_id"] for leg in combo)
         if max(team_counts.values()) > req.same_team_max:
             continue
 
-        combined_ev = round(sum(leg["leg_ev"] for leg in combo), 4)
+        combined_prob = 1.0
+        for leg in combo:
+            prob = float(leg["model_prob"])
+            eff  = prob if leg["model_direction"] == "OVER" else (1 - prob)
+            combined_prob *= eff
+
+        # True parlay EV: E[return] - 1
+        combined_ev    = round(combined_prob * payout - 1, 4)
+        kelly_fraction = max(0.0, (combined_prob * payout - 1) / (payout - 1))
+        kelly_stake    = round(kelly_fraction * KELLY_FRAC, 4)  # as fraction of bankroll
 
         best_combos.append({
-            "combined_ev":  combined_ev,
+            "combined_prob": round(combined_prob, 4),
+            "combined_ev":   combined_ev,
+            "kelly_stake":   kelly_stake,
+            "payout":        payout,
             "legs": [
                 {
                     "player_name":    leg["player_name"],
