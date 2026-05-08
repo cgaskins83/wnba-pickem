@@ -219,11 +219,9 @@ def compute_edges(stored_lines: list):
         model_prob = float(pred["model_prob"])
         odds_type  = item.get("odds_type", "standard")
 
-        # Force direction for demon/goblin picks
-        if odds_type == "goblin":
+        # Force direction for demon/goblin picks — both are OVER only on PrizePicks
+        if odds_type in ("goblin", "demon"):
             direction = "OVER"
-        elif odds_type == "demon":
-            direction = "UNDER"
         else:
             direction = "OVER" if model_prob >= 0.5 else "UNDER"
 

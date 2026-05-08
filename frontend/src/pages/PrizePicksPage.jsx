@@ -70,7 +70,15 @@ export default function PrizePicksPage() {
                     onClick={() => setSelectedPlayer({ id: row.player_id, stat: row.stat_type, line: row.line_score })}
                   >
                     <td className="py-2.5 pr-4">
-                      <div className="font-medium text-white">{row.player_name}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-white">{row.player_name}</span>
+                        {row.odds_type === 'goblin' && (
+                          <span title="Goblin — OVER only" className="text-base leading-none">👺</span>
+                        )}
+                        {row.odds_type === 'demon' && (
+                          <span title="Demon — OVER only" className="text-base leading-none">😈</span>
+                        )}
+                      </div>
                       <div className="text-xs text-gray-500">{row.team_abbr} · {row.opp_abbr}</div>
                     </td>
                     <td className="py-2.5 pr-4 text-gray-300">{STAT_LABELS[row.stat_type] || row.stat_type}</td>

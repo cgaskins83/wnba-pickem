@@ -36,10 +36,12 @@ def get_edges(
                    pe.created_at,
                    p.name AS player_name,
                    t.abbreviation AS team_abbr,
-                   opp.abbreviation AS opp_abbr
+                   opp.abbreviation AS opp_abbr,
+                   COALESCE(pl.odds_type, 'standard') AS odds_type
             FROM prizepicks_edges pe
             JOIN players p  ON p.id = pe.player_id
             JOIN teams t    ON t.id = p.team_id
+            LEFT JOIN prizepicks_lines pl ON pl.id = pe.prizepicks_line_id
             LEFT JOIN games g   ON g.id = pe.game_id
             LEFT JOIN teams opp ON opp.id = CASE
                 WHEN g.home_team_id = p.team_id THEN g.away_team_id
