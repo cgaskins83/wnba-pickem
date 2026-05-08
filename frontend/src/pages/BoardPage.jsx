@@ -1,14 +1,52 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
-import { RefreshCw, Zap } from 'lucide-react'
+import { RefreshCw, Zap, ArrowUpDown } from 'lucide-react'
+import clsx from 'clsx'
 import { api } from '../utils/api'
 import PropCard from '../components/PropCard'
 import { BoardFilterBar } from '../components/FilterBar'
 import { fmtTime } from '../utils/format'
 
+const SORT_OPTIONS = [
+  { key: 'tier',  label: 'Tier' },
+  { key: 'prob',  label: 'Prob' },
+  { key: 'edge',  label: 'Edge' },
+  { key: 'ev',    label: 'EV' },
+  { key: 'time',  label: 'Game Time' },
+]
+
+function sortPreds(preds, sortBy, sortDir) {
+  return [...preds].sort((a, b) => {
+    let av, bv
+    if (sortBy === 'tier') {
+      const rank = { A: 1, B: 2, C: 3 }
+      av = rank[a.confidence_tier] ?? 4
+      bv = rank[b.confidence_tier] ?? 4
+    } else if (sortBy === 'prob') {
+      av = parseFloat(a.model_prob ?? 0); bv = parseFloat(b.model_prob ?? 0)
+    } else if (sortBy === 'edge') {
+      av = parseFloat(a.edge_pct ?? 0); bv = parseFloat(b.edge_pct ?? 0)
+    } else if (sortBy === 'ev') {
+      av = parseFloat(a.ev_per_unit ?? 0); bv = parseFloat(b.ev_per_unit ?? 0)
+    } else if (sortBy === 'time') {
+      av = new Date(a.game_time ?? 0); bv = new Date(b.game_time ?? 0)
+    }
+    if (av < bv) return sortDir === 'asc' ? -1 : 1
+    if (av > bv) return sortDir === 'asc' ? 1 : -1
+    return 0
+  })
+}
+
 export default function BoardPage() {
   const [filters, setFilters] = useState({})
   const [selectedGameId, setSelectedGameId] = useState(null)
+  const [sortBy, setSortBy] = useState('tier')
+  const [sortDir, setSortDir] = useState('asc')
+
+  function handleSort(key) {
+    if (sortBy === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    else { setSortBy(key); setSortDir(key === 'tier' || key === 'time' ? 'asc' : 'desc') }
+  }
 
   const activeFilters = {
     ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
@@ -36,7 +74,7 @@ export default function BoardPage() {
     onSuccess: () => refetch(),
   })
 
-  const preds = predictions || []
+  const preds = sortPreds(predictions || [], sortBy, sortDir)
   const kellyFrac = parseFloat(settings?.kelly_fraction || 0.25)
 
   return (
@@ -93,6 +131,25 @@ export default function BoardPage() {
 
       {/* Filters */}
       <BoardFilterBar filters={filters} onChange={setFilters} />
+
+      {/* Sort */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <ArrowUpDown size={13} className="text-gray-500 shrink-0" />
+        {SORT_OPTIONS.map(opt => (
+          <button
+            key={opt.key}
+            onClick={() => handleSort(opt.key)}
+            className={clsx(
+              'text-xs px-2.5 py-1 rounded-full border transition-colors',
+              sortBy === opt.key
+                ? 'bg-brand-500/20 border-brand-500 text-brand-300'
+                : 'border-surface-600 text-gray-400 hover:border-gray-500'
+            )}
+          >
+            {opt.label}{sortBy === opt.key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+          </button>
+        ))}
+      </div>
 
       {/* Cards */}
       {isLoading ? (

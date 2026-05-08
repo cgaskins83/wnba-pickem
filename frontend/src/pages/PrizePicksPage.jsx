@@ -7,9 +7,13 @@ import { PPFilterBar } from '../components/FilterBar'
 import { fmtStat, fmtEdge, fmtProb, fmtTime, tierColor, edgeColor, STAT_LABELS } from '../utils/format'
 import PlayerDrawer from '../components/PlayerDrawer'
 
+const SORT_KEYS = { edge: 'edge_pct', prob: 'model_prob', line: 'line_score' }
+
 export default function PrizePicksPage() {
   const [tier, setTier] = useState('')
   const [selectedPlayer, setSelectedPlayer] = useState(null)
+  const [sortBy, setSortBy] = useState('edge')
+  const [sortDir, setSortDir] = useState('desc')
 
   const { data: board, isLoading } = useQuery({
     queryKey: ['pp-board', tier],
@@ -22,8 +26,25 @@ export default function PrizePicksPage() {
     queryFn: api.getPPStatus,
   })
 
-  const rows = board || []
+  const raw = board || []
   const lastFetch = status?.['last_pp_fetch']?.value
+
+  const rows = [...raw].sort((a, b) => {
+    const key = SORT_KEYS[sortBy]
+    const av = parseFloat(a[key] ?? 0)
+    const bv = parseFloat(b[key] ?? 0)
+    return sortDir === 'desc' ? bv - av : av - bv
+  })
+
+  function handleSort(col) {
+    if (sortBy === col) setSortDir(d => d === 'desc' ? 'asc' : 'desc')
+    else { setSortBy(col); setSortDir('desc') }
+  }
+
+  function SortIcon({ col }) {
+    if (sortBy !== col) return <ArrowUpDown size={11} className="inline ml-1 opacity-30" />
+    return <span className="inline ml-1 text-xs">{sortDir === 'desc' ? '↓' : '↑'}</span>
+  }
 
   return (
     <div className="space-y-4">
@@ -51,11 +72,17 @@ export default function PrizePicksPage() {
               <tr className="text-gray-500 border-b border-surface-600 text-left">
                 <th className="pb-2 pr-4">Player</th>
                 <th className="pb-2 pr-4">Stat</th>
-                <th className="pb-2 pr-4 text-right">PP Line</th>
+                <th className="pb-2 pr-4 text-right cursor-pointer select-none hover:text-gray-300" onClick={() => handleSort('line')}>
+                  PP Line<SortIcon col="line" />
+                </th>
                 <th className="pb-2 pr-4 text-right">Model</th>
                 <th className="pb-2 pr-4">Direction</th>
-                <th className="pb-2 pr-4 text-right">Edge</th>
-                <th className="pb-2 pr-4 text-right">Prob</th>
+                <th className="pb-2 pr-4 text-right cursor-pointer select-none hover:text-gray-300" onClick={() => handleSort('edge')}>
+                  Edge<SortIcon col="edge" />
+                </th>
+                <th className="pb-2 pr-4 text-right cursor-pointer select-none hover:text-gray-300" onClick={() => handleSort('prob')}>
+                  Prob<SortIcon col="prob" />
+                </th>
                 <th className="pb-2">Tier</th>
               </tr>
             </thead>
