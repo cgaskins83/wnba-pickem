@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis,
   CartesianGrid, Tooltip, ScatterChart, Scatter, ReferenceLine
@@ -119,9 +119,106 @@ function AutoPicksTab({ picks }) {
   )
 }
 
+const STAT_OPTIONS = ['PTS','REB','AST','PRA','STL','BLK','3PM','PR','PA']
+const today = () => new Date().toISOString().slice(0, 10)
+
 function ManualTab({ picks }) {
+  const qc = useQueryClient()
+  const [form, setForm] = useState({
+    player_name: '', stat_type: 'PRA', line_score: '', direction: 'UNDER',
+    platform: 'prizepicks', stake: '10', pick_date: today(), notes: '',
+  })
+  const [open, setOpen] = useState(false)
+
+  const add = useMutation({
+    mutationFn: () => api.addManualPick({ ...form, line_score: parseFloat(form.line_score), stake: parseFloat(form.stake) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['manual-picks'] })
+      setForm(f => ({ ...f, player_name: '', line_score: '', notes: '' }))
+      setOpen(false)
+    },
+  })
+
+  const settle = useMutation({
+    mutationFn: ({ id, result }) => api.settleManualPick(id, { result }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['manual-picks'] }),
+  })
+
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+
   return (
-    <div>
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <span className="text-sm text-gray-400">{picks.length} picks logged</span>
+        <button onClick={() => setOpen(o => !o)} className="btn-primary text-sm">
+          {open ? 'Cancel' : '+ Log Pick'}
+        </button>
+      </div>
+
+      {open && (
+        <div className="card space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="col-span-2 sm:col-span-1">
+              <label className="text-xs text-gray-500 mb-1 block">Player</label>
+              <input value={form.player_name} onChange={e => set('player_name', e.target.value)}
+                placeholder="e.g. Angel Reese"
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Stat</label>
+              <select value={form.stat_type} onChange={e => set('stat_type', e.target.value)}
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white">
+                {STAT_OPTIONS.map(s => <option key={s}>{s}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Line</label>
+              <input type="number" step="0.5" value={form.line_score} onChange={e => set('line_score', e.target.value)}
+                placeholder="19.5"
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Direction</label>
+              <select value={form.direction} onChange={e => set('direction', e.target.value)}
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white">
+                <option>OVER</option>
+                <option>UNDER</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Platform</label>
+              <select value={form.platform} onChange={e => set('platform', e.target.value)}
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white">
+                <option value="prizepicks">PrizePicks</option>
+                <option value="underdog">Underdog</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Stake ($)</label>
+              <input type="number" step="1" value={form.stake} onChange={e => set('stake', e.target.value)}
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white" />
+            </div>
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">Date</label>
+              <input type="date" value={form.pick_date} onChange={e => set('pick_date', e.target.value)}
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white" />
+            </div>
+            <div className="col-span-2">
+              <label className="text-xs text-gray-500 mb-1 block">Notes (optional)</label>
+              <input value={form.notes} onChange={e => set('notes', e.target.value)}
+                placeholder="e.g. part of 3-leg slate"
+                className="w-full bg-surface-700 border border-surface-600 rounded px-3 py-2 text-sm text-white" />
+            </div>
+          </div>
+          <button
+            onClick={() => add.mutate()}
+            disabled={!form.player_name || !form.line_score || add.isPending}
+            className="btn-primary text-sm w-full">
+            {add.isPending ? 'Saving...' : 'Save Pick'}
+          </button>
+        </div>
+      )}
+
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -139,8 +236,8 @@ function ManualTab({ picks }) {
             {picks.map(p => (
               <tr key={p.id} className="border-b border-surface-700/50">
                 <td className="py-2 pr-4 text-gray-400 text-xs">{fmtDate(p.pick_date)}</td>
-                <td className="py-2 pr-4 font-medium text-white">{p.player_name}</td>
-                <td className="py-2 pr-4 text-gray-300 text-xs">{STAT_LABELS[p.stat_type]}</td>
+                <td className="py-2 pr-4 font-medium text-white">{p.player_name || '—'}</td>
+                <td className="py-2 pr-4 text-gray-300 text-xs">{STAT_LABELS[p.stat_type] || p.stat_type}</td>
                 <td className="py-2 pr-4 text-right font-mono">{fmtStat(p.line_score)}</td>
                 <td className="py-2 pr-4 text-xs text-gray-400">{p.direction}</td>
                 <td className="py-2 pr-4 text-right font-mono text-gray-300">${parseFloat(p.stake || 0).toFixed(2)}</td>
@@ -149,14 +246,21 @@ function ManualTab({ picks }) {
                     <span className={clsx('text-xs font-bold', p.result === 'HIT' ? 'text-emerald-400' : 'text-red-400')}>
                       {p.result}
                     </span>
-                  ) : <span className="text-gray-600 text-xs">Pending</span>}
+                  ) : (
+                    <div className="flex gap-1">
+                      <button onClick={() => settle.mutate({ id: p.id, result: 'HIT' })}
+                        className="text-xs px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/40">Hit</button>
+                      <button onClick={() => settle.mutate({ id: p.id, result: 'MISS' })}
+                        className="text-xs px-2 py-0.5 rounded bg-red-500/20 text-red-400 hover:bg-red-500/40">Miss</button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
         {picks.length === 0 && (
-          <div className="text-gray-600 text-sm py-8 text-center">No manual picks logged yet</div>
+          <div className="text-gray-600 text-sm py-8 text-center">No picks logged yet — hit "+ Log Pick" to add one</div>
         )}
       </div>
     </div>

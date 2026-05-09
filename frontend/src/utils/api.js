@@ -62,6 +62,8 @@ export const api = {
   getPickResults:    (params = {}) => req(`/api/tracker/results?${new URLSearchParams(params)}`),
   getAutoPicks:      (params = {}) => req(`/api/tracker/results?${new URLSearchParams(params)}`),
   getManualPicks:    () => req('/api/tracker/manual-picks'),
+  addManualPick:     (body) => req('/api/tracker/manual-picks', { method: 'POST', body: JSON.stringify(body) }),
+  settleManualPick:  (id, body) => req(`/api/tracker/manual-picks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   getPnL:            () => req('/api/tracker/pnl'),
   getModelHealth:    () => req('/api/tracker/health'),
   getCalibration:    () => req('/api/tracker/calibration'),

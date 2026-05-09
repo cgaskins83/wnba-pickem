@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 from db import get_conn
 
 router = APIRouter()
@@ -168,8 +169,71 @@ def tracker_calibration():
 
 @router.get("/tracker/manual-picks")
 def manual_picks():
-    """Stub — manual pick logging not yet implemented."""
-    return []
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT mp.id, mp.stat_type, mp.line_score, mp.direction,
+                   mp.platform, mp.stake, mp.payout_mult,
+                   mp.pick_date, mp.actual_stat, mp.result, mp.notes,
+                   p.name AS player_name
+            FROM manual_picks mp
+            LEFT JOIN players p ON p.id = mp.player_id
+            ORDER BY mp.pick_date DESC, mp.created_at DESC
+        """)
+        rows = cur.fetchall()
+    return [dict(r) for r in rows]
+
+
+class ManualPickIn(BaseModel):
+    player_name: str
+    stat_type: str
+    line_score: float
+    direction: str
+    platform: str = "prizepicks"
+    stake: float = 10.0
+    payout_mult: float = 2.0
+    pick_date: str
+    notes: str = ""
+
+
+class ManualPickResult(BaseModel):
+    result: str          # HIT or MISS
+    actual_stat: float = None
+
+
+@router.post("/tracker/manual-picks")
+def add_manual_pick(body: ManualPickIn):
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT id FROM players WHERE name LIKE ? ORDER BY id LIMIT 1",
+            (f"%{body.player_name}%",)
+        )
+        row = cur.fetchone()
+        player_id = row["id"] if row else None
+
+        cur = conn.execute("""
+            INSERT INTO manual_picks
+              (player_id, stat_type, line_score, direction, platform,
+               stake, payout_mult, pick_date, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (player_id, body.stat_type.upper(), body.line_score,
+              body.direction.upper(), body.platform,
+              body.stake, body.payout_mult, body.pick_date, body.notes))
+    return {"id": cur.lastrowid, "status": "saved"}
+
+
+@router.patch("/tracker/manual-picks/{pick_id}")
+def settle_manual_pick(pick_id: int, body: ManualPickResult):
+    if body.result not in ("HIT", "MISS"):
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="result must be HIT or MISS")
+    with get_conn() as conn:
+        conn.execute("""
+            UPDATE manual_picks SET result = ?, actual_stat = ?
+            WHERE id = ?
+        """, (body.result, body.actual_stat, pick_id))
+    return {"status": "updated"}
 
 
 @router.get("/tracker/clv")
