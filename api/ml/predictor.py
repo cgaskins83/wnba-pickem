@@ -159,7 +159,7 @@ def run_slate_predictions() -> list:
                 game_id      = line_row["game_id"],
                 stat_type    = line_row["stat_type"],
                 line         = float(line_row["line_score"]),
-                prop_line_id = line_row["id"],
+                prop_line_id = None,
             )
             results.append(pred)
         except Exception as e:
