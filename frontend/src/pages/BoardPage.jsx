@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
-import { RefreshCw, Zap, ArrowUpDown } from 'lucide-react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { RefreshCw, Zap, ArrowUpDown, Calendar } from 'lucide-react'
 import clsx from 'clsx'
 import { api } from '../utils/api'
 import PropCard from '../components/PropCard'
@@ -37,11 +37,20 @@ function sortPreds(preds, sortBy, sortDir) {
   })
 }
 
+function todayStr() {
+  return new Date().toISOString().slice(0, 10).replace(/-/g, '')
+}
+function tomorrowStr() {
+  const d = new Date(); d.setDate(d.getDate() + 1)
+  return d.toISOString().slice(0, 10).replace(/-/g, '')
+}
+
 export default function BoardPage() {
   const [filters, setFilters] = useState({})
   const [selectedGameId, setSelectedGameId] = useState(null)
   const [sortBy, setSortBy] = useState('tier')
   const [sortDir, setSortDir] = useState('asc')
+  const queryClient = useQueryClient()
 
   function handleSort(key) {
     if (sortBy === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
@@ -74,6 +83,19 @@ export default function BoardPage() {
     onSuccess: () => refetch(),
   })
 
+  const syncSchedule = useMutation({
+    mutationFn: async () => {
+      await api.reingestDate(todayStr())
+      await api.reingestDate(tomorrowStr())
+    },
+    onSuccess: () => {
+      setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ['today-games'] })
+        refetch()
+      }, 30_000)
+    },
+  })
+
   const preds = sortPreds(predictions || [], sortBy, sortDir)
   const kellyFrac = parseFloat(settings?.kelly_fraction || 0.25)
 
@@ -96,6 +118,15 @@ export default function BoardPage() {
           >
             <Zap size={14} />
             {runSlate.isPending ? 'Running...' : 'Run Slate'}
+          </button>
+          <button
+            onClick={() => syncSchedule.mutate()}
+            disabled={syncSchedule.isPending}
+            title="Re-fetch today & tomorrow's games from ESPN (fixes rescheduled games)"
+            className="btn-ghost flex items-center gap-1.5 text-sm"
+          >
+            <Calendar size={14} />
+            {syncSchedule.isPending ? 'Syncing...' : syncSchedule.isSuccess ? 'Synced ✓' : 'Sync Schedule'}
           </button>
           <button onClick={() => refetch()} className="btn-ghost flex items-center gap-1.5 text-sm">
             <RefreshCw size={14} />

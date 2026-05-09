@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, BackgroundTasks
 from db import get_conn
 
 router = APIRouter()
@@ -44,6 +44,24 @@ def today_games():
         rows = cur.fetchall()
 
     return [dict(r) for r in rows]
+
+
+@router.post("/games/reingest-date")
+def reingest_date(background_tasks: BackgroundTasks, date_str: str = Query(..., description="YYYYMMDD")):
+    """
+    Force re-fetch a specific date from ESPN (clears cached ingest marker first).
+    Use this when games are rescheduled and the board is missing them.
+    """
+    from etl.espn_client import ingest_date
+    from etl.espn_client import CURRENT_SEASON
+
+    def _run():
+        with get_conn() as conn:
+            conn.execute("DELETE FROM ingestion_progress WHERE date_str = ?", (date_str,))
+        ingest_date(date_str, CURRENT_SEASON, throttle=0.3)
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "date": date_str, "note": "Re-ingesting from ESPN in background — refresh the board in ~30s"}
 
 
 @router.get("/games/{game_id}")
