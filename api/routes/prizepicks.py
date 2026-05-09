@@ -18,6 +18,7 @@ def get_edges(
             "pe.tier != 'NONE'",
             "pe.game_time >= date('now') || 'T00:00:00'",
             "pe.game_time <  date('now', '+1 day') || 'T07:00:00'",
+            "COALESCE(g.status, 'scheduled') != 'final'",
         ]
         params = []
 
