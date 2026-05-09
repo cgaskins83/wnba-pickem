@@ -53,8 +53,9 @@ export const api = {
   getPlayerRolling: (id) => req(`/api/players/${id}/rolling`),
 
   // Games
-  getTodayGames: () => req('/api/games/today'),
-  getGames:      (days = 7) => req(`/api/games?days=${days}`),
+  getTodayGames:  () => req('/api/games/today'),
+  getGames:       (days = 7) => req(`/api/games?days=${days}`),
+  syncSchedule:   (dateStr) => req(`/api/games/sync-schedule?date_str=${dateStr}`, { method: 'POST' }),
 
   // Tracker
   getTrackerSummary: () => req('/api/tracker/summary'),
