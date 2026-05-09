@@ -111,7 +111,9 @@ export default function PrizePicksPage() {
                     </td>
                     <td className="py-2.5 pr-4 text-gray-300">{STAT_LABELS[row.stat_type] || row.stat_type}</td>
                     <td className="py-2.5 pr-4 text-right font-mono font-bold text-white">{fmtStat(row.pp_line || row.line_score)}</td>
-                    <td className="py-2.5 pr-4 text-right font-mono text-gray-400">—</td>
+                    <td className="py-2.5 pr-4 text-right font-mono text-gray-400">
+                      {row.model_pred != null ? parseFloat(row.model_pred).toFixed(1) : '—'}
+                    </td>
                     <td className="py-2.5 pr-4">
                       <span className={clsx('flex items-center gap-1 text-xs font-semibold',
                         isOver ? 'text-emerald-400' : 'text-red-400')}>
