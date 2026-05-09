@@ -123,7 +123,8 @@ def upsert_game(conn, espn_id: str, home_id: int, away_id: int,
            status, home_score, away_score, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
         ON CONFLICT(espn_id) DO UPDATE
-          SET status      = excluded.status,
+          SET game_time   = excluded.game_time,
+              status      = excluded.status,
               home_score  = excluded.home_score,
               away_score  = excluded.away_score,
               updated_at  = datetime('now')

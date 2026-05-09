@@ -37,12 +37,13 @@ function sortPreds(preds, sortBy, sortDir) {
   })
 }
 
-function todayStr() {
-  return new Date().toISOString().slice(0, 10).replace(/-/g, '')
+function localDateStr(d) {
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
 }
 function tomorrowStr() {
-  const d = new Date(); d.setDate(d.getDate() + 1)
-  return d.toISOString().slice(0, 10).replace(/-/g, '')
+  const d = new Date()
+  d.setDate(d.getDate() + 1)
+  return localDateStr(d)
 }
 
 export default function BoardPage() {
