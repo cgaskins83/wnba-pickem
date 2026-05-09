@@ -154,7 +154,10 @@ def tracker_calibration():
         cur = conn.cursor()
         cur.execute("""
             SELECT
-                ROUND(model_prob * 10) / 10 AS prob_bucket,
+                ROUND(CASE WHEN model_direction = 'OVER'
+                           THEN model_prob
+                           ELSE 1.0 - model_prob
+                      END * 10) / 10 AS prob_bucket,
                 ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END), 4) AS actual_hit_rate,
                 COUNT(*) AS sample_size
             FROM pick_results
