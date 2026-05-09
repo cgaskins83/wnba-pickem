@@ -199,7 +199,7 @@ function PnLTab({ data }) {
 function CalibrationTab({ data }) {
   const chartData = data.map(r => ({
     prob: Math.round(parseFloat(r.prob_bucket) * 100),
-    actual: parseFloat(r.actual_hit_rate),
+    actual: Math.round(parseFloat(r.actual_hit_rate) * 1000) / 10,
     n: parseInt(r.sample_size),
   }))
 
