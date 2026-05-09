@@ -18,7 +18,6 @@ def get_edges(
             "pe.tier != 'NONE'",
             "pe.game_time > datetime('now', '-3 hours')",
             "pe.game_time <  date('now', '+1 day') || 'T07:00:00'",
-            "COALESCE(pl.odds_type, 'standard') NOT IN ('goblin', 'demon')",
         ]
         params = []
 
