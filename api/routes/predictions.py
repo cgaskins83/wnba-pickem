@@ -64,6 +64,14 @@ def list_predictions(
             AND g.game_time > datetime('now', '-3 hours')
             AND g.game_time <  date('now', '+1 day') || 'T07:00:00'
             AND g.status != 'final'
+            AND NOT EXISTS (
+                SELECT 1 FROM prizepicks_lines pl
+                WHERE pl.player_id = pred.player_id
+                  AND pl.stat_type = pred.stat_type
+                  AND ABS(pl.line_score - pred.line_score) < 0.01
+                  AND date(pl.game_time) = date(g.game_time)
+                  AND pl.odds_type IN ('goblin', 'demon')
+            )
             ORDER BY pred.edge_pct DESC
             LIMIT ?
         """, params)
