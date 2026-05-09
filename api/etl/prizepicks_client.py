@@ -210,7 +210,7 @@ def compute_edges(stored_lines: list):
                 game_id      = game_id,
                 stat_type    = item["stat_type"],
                 line         = item["line"],
-                store        = True,
+                store        = odds_type not in ("goblin", "demon"),
             )
         except Exception as e:
             logger.warning(f"Prediction failed for {item['player_id']} {item['stat_type']}: {e}")

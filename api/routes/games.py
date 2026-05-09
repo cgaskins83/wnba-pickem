@@ -39,6 +39,7 @@ def today_games():
             JOIN teams at2 ON at2.id = g.away_team_id
             WHERE g.game_time > datetime('now', '-3 hours')
               AND g.game_time <  date('now', '+1 day') || 'T07:00:00'
+              AND g.status != 'final'
             ORDER BY g.game_time
         """)
         rows = cur.fetchall()

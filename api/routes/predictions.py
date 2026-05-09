@@ -63,6 +63,7 @@ def list_predictions(
             )
             AND g.game_time > datetime('now', '-3 hours')
             AND g.game_time <  date('now', '+1 day') || 'T07:00:00'
+            AND g.status != 'final'
             ORDER BY pred.edge_pct DESC
             LIMIT ?
         """, params)
