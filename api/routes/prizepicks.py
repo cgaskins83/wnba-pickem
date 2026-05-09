@@ -16,9 +16,9 @@ def get_edges(
         cur = conn.cursor()
         conditions = [
             "pe.tier != 'NONE'",
-            "pe.game_time >= date('now') || 'T00:00:00'",
+            "pe.game_time > datetime('now', '-3 hours')",
             "pe.game_time <  date('now', '+1 day') || 'T07:00:00'",
-            "COALESCE(g.status, 'scheduled') != 'final'",
+            "COALESCE(pl.odds_type, 'standard') NOT IN ('goblin', 'demon')",
         ]
         params = []
 

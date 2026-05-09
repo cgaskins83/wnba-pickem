@@ -37,8 +37,7 @@ def today_games():
             FROM games g
             JOIN teams ht  ON ht.id  = g.home_team_id
             JOIN teams at2 ON at2.id = g.away_team_id
-            WHERE g.status != 'final'
-              AND g.game_time >= date('now') || 'T00:00:00'
+            WHERE g.game_time > datetime('now', '-3 hours')
               AND g.game_time <  date('now', '+1 day') || 'T07:00:00'
             ORDER BY g.game_time
         """)

@@ -61,8 +61,7 @@ def list_predictions(
                 WHERE {dedup_where}
                 GROUP BY player_id, stat_type, game_id
             )
-            AND g.status != 'final'
-            AND g.game_time >= date('now') || 'T00:00:00'
+            AND g.game_time > datetime('now', '-3 hours')
             AND g.game_time <  date('now', '+1 day') || 'T07:00:00'
             ORDER BY pred.edge_pct DESC
             LIMIT ?
