@@ -40,9 +40,9 @@ function sortPreds(preds, sortBy, sortDir) {
 function localDateStr(d) {
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
 }
-function tomorrowStr() {
+function dateOffsetStr(offset) {
   const d = new Date()
-  d.setDate(d.getDate() + 1)
+  d.setDate(d.getDate() + offset)
   return localDateStr(d)
 }
 
@@ -85,10 +85,17 @@ export default function BoardPage() {
   })
 
   const syncSchedule = useMutation({
-    mutationFn: () => api.syncSchedule(tomorrowStr()),
+    mutationFn: async () => {
+      await Promise.all([
+        api.syncSchedule(dateOffsetStr(-1)),
+        api.syncSchedule(dateOffsetStr(0)),
+        api.syncSchedule(dateOffsetStr(1)),
+      ])
+    },
     onSuccess: () => {
       setTimeout(() => {
         queryClient.invalidateQueries({ queryKey: ['today-games'] })
+        queryClient.invalidateQueries({ queryKey: ['predictions'] })
       }, 15_000)
     },
   })

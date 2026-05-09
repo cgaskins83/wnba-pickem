@@ -136,16 +136,19 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
 
 
 def run_slate_predictions() -> list:
-    """Run predictions for all prop lines on today's games."""
+    """Run predictions for all standard PrizePicks lines on today's games."""
     results = []
     with get_conn() as conn:
         cur = conn.cursor()
         cur.execute("""
-            SELECT pl.id, pl.player_id, pl.game_id, pl.stat_type, pl.line_score
-            FROM prop_lines pl
-            JOIN games g ON g.id = pl.game_id
+            SELECT pl.id, pl.player_id, g.id AS game_id, pl.stat_type, pl.line_score
+            FROM prizepicks_lines pl
+            JOIN players p ON p.id = pl.player_id
+            JOIN games g ON g.home_team_id = p.team_id OR g.away_team_id = p.team_id
             WHERE date(g.game_time) = date('now')
               AND g.status IN ('scheduled', 'in_progress')
+              AND COALESCE(pl.odds_type, 'standard') = 'standard'
+              AND date(pl.fetched_at) = date('now')
         """)
         lines = cur.fetchall()
 
