@@ -122,11 +122,41 @@ def model_status():
     return {st: get_model_meta(st) for st in STAT_COL_MAP}
 
 
-@router.post("/train")
-def train_sync(background_tasks: BackgroundTasks):
+import threading
+_training_lock = threading.Lock()
+_training_active = False
+
+
+def _run_train_all():
+    global _training_active
     from ml.trainer import train_all
-    background_tasks.add_task(train_all)
+    import logging
+    log = logging.getLogger(__name__)
+    try:
+        train_all()
+    finally:
+        _training_active = False
+        log.info("Training complete — lock released")
+
+
+@router.post("/train")
+def train_bg(background_tasks: BackgroundTasks):
+    global _training_active
+    if _training_active:
+        return {"status": "already_running", "message": "Training already in progress — wait for it to finish"}
+    _training_active = True
+    background_tasks.add_task(_run_train_all)
     return {"status": "started"}
+
+
+@router.post("/train/{stat_type}")
+def train_one(stat_type: str, background_tasks: BackgroundTasks):
+    from ml.trainer import train_model, STAT_COL_MAP
+    stat = stat_type.upper()
+    if stat not in STAT_COL_MAP:
+        raise HTTPException(status_code=400, detail=f"Unknown stat: {stat}. Valid: {list(STAT_COL_MAP)}")
+    background_tasks.add_task(train_model, stat)
+    return {"status": "started", "stat_type": stat}
 
 
 @router.post("/train-sync")

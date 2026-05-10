@@ -346,11 +346,15 @@ function DailyControls() {
   async function run(key, fn) {
     setStatuses(s => ({ ...s, [key]: 'loading' }))
     try {
-      await fn()
+      const result = await fn()
+      if (key === 'train' && result?.status === 'already_running') {
+        setStatuses(s => ({ ...s, [key]: 'busy' }))
+        setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 5000)
+        return
+      }
       setStatuses(s => ({ ...s, [key]: 'done' }))
       if (key === 'train') {
         setTrainingStarted(true)
-        // Reset train button after 5s but keep polling alive in ModelVersionsPanel
         setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 5000)
       } else {
         setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 4000)
@@ -365,14 +369,16 @@ function DailyControls() {
     const s = statuses[key]
     if (s === 'loading') return 'opacity-60 cursor-wait'
     if (s === 'done')    return 'border-emerald-500/50 text-emerald-400'
+    if (s === 'busy')    return 'border-amber-500/50 text-amber-400'
     if (s === 'error')   return 'border-red-500/50 text-red-400'
     return 'border-surface-600 text-gray-300 hover:border-brand-500 hover:text-brand-400'
   }
 
   const label = (key, idle) => {
     const s = statuses[key]
-    if (s === 'loading') return key === 'train' ? 'Queued — training in background...' : 'Running...'
+    if (s === 'loading') return key === 'train' ? 'Starting...' : 'Running...'
     if (s === 'done')    return key === 'train' ? 'Training started ✓' : 'Done ✓'
+    if (s === 'busy')    return 'Already training — please wait'
     if (s === 'error')   return 'Failed ✗'
     return idle
   }

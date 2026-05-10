@@ -254,6 +254,7 @@ def train_model(stat_type: str) -> dict:
 
 
 def train_all() -> dict:
+    import gc
     results = {}
     for stat in STAT_COL_MAP:
         try:
@@ -261,6 +262,7 @@ def train_all() -> dict:
         except Exception as e:
             logger.error(f"Training failed for {stat}: {e}")
             results[stat] = {"status": "error", "error": str(e)}
+        gc.collect()  # free model memory before next stat
     return results
 
 
