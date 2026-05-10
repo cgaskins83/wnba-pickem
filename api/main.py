@@ -41,7 +41,8 @@ async def lifespan(app: FastAPI):
     sched.shutdown(wait=False)
 
 
-app = FastAPI(title="WNBA Pick'em API", lifespan=lifespan)
+app = FastAPI(title="WNBA Pick'em API", lifespan=lifespan,
+              docs_url=None, redoc_url=None, openapi_url=None)
 
 app.add_middleware(
     CORSMiddleware,
