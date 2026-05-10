@@ -109,7 +109,8 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
             home_avg  = float(np.mean(home_vals)) if home_vals else l10
             away_avg  = float(np.mean(away_vals)) if away_vals else l10
 
-            # Season avg: query current-season games only (not just l10)
+            # Season avg: use current-season games only once there are ≥ 10,
+            # otherwise l10 (prior-season data) is more stable than a 1-2 game sample.
             season_avg = l10
             season_std = float(np.std(vals)) if len(vals) > 1 else 1.0
             if game and game["season"]:
@@ -126,7 +127,7 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
                     ORDER BY g.game_time DESC
                 """, (player_id, game["season"], game_id))
                 season_rows = cur.fetchall()
-                if season_rows:
+                if len(season_rows) >= 10:
                     sv         = [float(r["val"]) for r in season_rows]
                     season_avg = float(np.mean(sv))
                     season_std = float(np.std(sv)) if len(sv) > 1 else 1.0
