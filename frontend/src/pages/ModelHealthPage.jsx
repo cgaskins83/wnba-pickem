@@ -19,15 +19,11 @@ export default function ModelHealthPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-white">Model Health</h1>
-        {alertActive ? (
-          <div className="flex items-center gap-2 bg-red-900/30 border border-red-500/40 rounded-lg px-3 py-2 text-sm text-red-300">
-            <AlertTriangle size={14} />
-            Elite tier win rate below 55% over last 20 picks — model may need retraining
-          </div>
-        ) : health?.elite_20pick_rate ? (
-          <div className="flex items-center gap-2 bg-emerald-900/20 border border-emerald-500/30 rounded-lg px-3 py-2 text-sm text-emerald-300">
-            <CheckCircle size={14} />
-            Elite 20-pick rate: {health.elite_20pick_rate}%
+        {health?.elite_20pick_rate != null ? (
+          <div className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${alertActive ? 'bg-red-900/30 border border-red-500/40 text-red-300' : 'bg-emerald-900/20 border border-emerald-500/30 text-emerald-300'}`}>
+            {alertActive ? <AlertTriangle size={14} /> : <CheckCircle size={14} />}
+            Elite (A-tier) last 20 picks: <span className="font-mono font-bold">{health.elite_20pick_rate}%</span>
+            {alertActive && <span className="text-red-400/70 ml-1">— below 55% threshold</span>}
           </div>
         ) : null}
       </div>
