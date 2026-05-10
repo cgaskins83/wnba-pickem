@@ -19,7 +19,8 @@ STAT_COL_MAP = {
 
 FEATURE_COLUMNS = [
     "l3_avg", "l5_avg", "l10_avg", "season_avg", "season_std",
-    "home_avg", "away_avg", "hit_rate_at_line", "is_home", "is_back_to_back",
+    "consistency", "home_avg", "away_avg", "hit_rate_at_line",
+    "is_home", "is_back_to_back",
     "pace", "opp_drtg", "opp_def_rank", "implied_total",
     "minutes_proj", "usage_proj", "line", "line_vs_avg", "rest_days",
 ]
@@ -53,7 +54,7 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
         game_time_str = game["game_time"] if game else None
         game_date_str = game_time_str[:10] if game_time_str else None
 
-        # Last 10 cleaned game logs before this game (always needed for hit_rate + minutes/usage)
+        # Last 20 cleaned game logs before this game (needed for l20, hit_rate, minutes/usage)
         game_filter = "AND g.id != ?" if game_id else ""
         params = [player_id] + ([game_id] if game_id else [])
         cur.execute(f"""
@@ -67,7 +68,7 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
               AND pl.exclude_injury_out = 0
               AND pl.{col} IS NOT NULL
             ORDER BY g.game_time DESC
-            LIMIT 10
+            LIMIT 20
         """, params)
         logs = cur.fetchall()
 
@@ -75,6 +76,7 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
             raise ValueError(f"Not enough game logs for player {player_id}")
 
         vals = [float(r["val"]) for r in logs]
+        # Hit rate over full 20-game window — more stable than 10-game for stars
         hit_rate = sum(1 for v in vals if v >= line) / len(vals)
 
         # ── Rolling stats: prefer pre-computed table (has correct season_avg) ──
@@ -102,7 +104,7 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
             # Compute from raw logs with correct current-season avg
             l3  = float(np.mean(vals[:3]))
             l5  = float(np.mean(vals[:5])) if len(vals) >= 5 else l3
-            l10 = float(np.mean(vals))
+            l10 = float(np.mean(vals[:10]))
 
             home_vals = [float(r["val"]) for r in logs if r["is_home"]]
             away_vals = [float(r["val"]) for r in logs if not r["is_home"]]
@@ -131,6 +133,11 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
                     sv         = [float(r["val"]) for r in season_rows]
                     season_avg = float(np.mean(sv))
                     season_std = float(np.std(sv)) if len(sv) > 1 else 1.0
+
+        # ── Consistency (coefficient of variation) ────────────────────────────
+        # Low CV = star (reliably produces near mean). High CV = streaky/volatile.
+        # A'ja Wilson PTS CV ≈ 0.25, bench player CV ≈ 0.60+
+        consistency = round(season_std / max(season_avg, 1.0), 4)
 
         # ── Current game context ──────────────────────────────────────────────
         cur.execute("SELECT team_id FROM players WHERE id = ?", (player_id,))
@@ -223,6 +230,7 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
         "l10_avg":          round(l10,          3),
         "season_avg":       round(season_avg,   3),
         "season_std":       round(season_std,   3),
+        "consistency":      consistency,
         "home_avg":         round(home_avg,     3),
         "away_avg":         round(away_avg,     3),
         "hit_rate_at_line": round(hit_rate,     4),
