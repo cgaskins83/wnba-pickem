@@ -43,6 +43,8 @@ _RANK_COL = {
     "rebounds":    "opp_reb_rank",
     "assists":     "opp_ast_rank",
     "threes_made": "opp_3pm_rank",
+    "steals":      "opp_stl_rank",
+    "blocks":      "opp_blk_rank",
     "pra":         "opp_pts_rank",
     "pr":          "opp_pts_rank",
     "pa":          "opp_pts_rank",

@@ -101,6 +101,8 @@ CREATE TABLE IF NOT EXISTS team_defense_ratings (
   opp_reb_rank    INTEGER,
   opp_ast_rank    INTEGER,
   opp_3pm_rank    INTEGER,
+  opp_stl_rank    INTEGER,
+  opp_blk_rank    INTEGER,
   pg_pts_allowed  REAL,
   sg_pts_allowed  REAL,
   sf_pts_allowed  REAL,
@@ -317,6 +319,16 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
   ingested_at TEXT DEFAULT (datetime('now'))
 );
 """)
+
+        # Column migrations — safe to run on every deploy
+        for ddl in [
+            "ALTER TABLE team_defense_ratings ADD COLUMN opp_stl_rank INTEGER",
+            "ALTER TABLE team_defense_ratings ADD COLUMN opp_blk_rank INTEGER",
+        ]:
+            try:
+                conn.execute(ddl)
+            except Exception:
+                pass  # column already exists
 
         # Seed default rows (safe to run multiple times)
         conn.execute("""

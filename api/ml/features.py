@@ -29,9 +29,9 @@ RANK_MAP = {
     "PR":  "opp_pts_rank", "PA":  "opp_pts_rank",
     "REB": "opp_reb_rank",
     "AST": "opp_ast_rank",
-    "3PM": "opp_pts_rank",
-    "STL": "opp_pts_rank",
-    "BLK": "opp_pts_rank",
+    "3PM": "opp_3pm_rank",
+    "STL": "opp_stl_rank",
+    "BLK": "opp_blk_rank",
 }
 
 
@@ -197,7 +197,8 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
 
         # ── Opponent defensive rating ─────────────────────────────────────────
         cur.execute("""
-            SELECT drtg, opp_pts_rank, opp_reb_rank, opp_ast_rank, opp_3pm_rank
+            SELECT drtg, opp_pts_rank, opp_reb_rank, opp_ast_rank,
+                   opp_3pm_rank, opp_stl_rank, opp_blk_rank
             FROM team_defense_ratings
             WHERE team_id = ?
             ORDER BY as_of_date DESC LIMIT 1
