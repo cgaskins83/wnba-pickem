@@ -299,6 +299,9 @@ export default function SettingsPage() {
       {/* Daily Controls */}
       <DailyControls />
 
+      {/* Model Versions */}
+      <ModelVersionsPanel />
+
       {/* How-to guide */}
       <div className="card bg-surface-700/30 text-xs text-gray-400 space-y-1.5">
         <p className="font-semibold text-gray-300">Daily workflow</p>
@@ -338,13 +341,20 @@ function UnderdogBookmarklet() {
 
 function DailyControls() {
   const [statuses, setStatuses] = useState({})
+  const [trainingStarted, setTrainingStarted] = useState(false)
 
   async function run(key, fn) {
     setStatuses(s => ({ ...s, [key]: 'loading' }))
     try {
       await fn()
       setStatuses(s => ({ ...s, [key]: 'done' }))
-      setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 4000)
+      if (key === 'train') {
+        setTrainingStarted(true)
+        // Reset train button after 5s but keep polling alive in ModelVersionsPanel
+        setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 5000)
+      } else {
+        setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 4000)
+      }
     } catch (e) {
       setStatuses(s => ({ ...s, [key]: 'error' }))
       setTimeout(() => setStatuses(s => ({ ...s, [key]: null })), 4000)
@@ -361,8 +371,8 @@ function DailyControls() {
 
   const label = (key, idle) => {
     const s = statuses[key]
-    if (s === 'loading') return 'Running...'
-    if (s === 'done')    return 'Done ✓'
+    if (s === 'loading') return key === 'train' ? 'Queued — training in background...' : 'Running...'
+    if (s === 'done')    return key === 'train' ? 'Training started ✓' : 'Done ✓'
     if (s === 'error')   return 'Failed ✗'
     return idle
   }
@@ -374,7 +384,7 @@ function DailyControls() {
       <div className="space-y-3">
         {/* Model */}
         <div>
-          <p className="text-xs text-gray-500 mb-2">Model — train before first use or weekly</p>
+          <p className="text-xs text-gray-500 mb-2">Model — train before first use or weekly. Takes ~2–5 min in background.</p>
           <button
             onClick={() => run('train', api.trainSync)}
             disabled={statuses.train === 'loading'}
@@ -431,6 +441,126 @@ function DailyControls() {
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+const STAT_ORDER = ['PTS', 'REB', 'AST', 'STL', 'BLK', '3PM', 'PRA', 'PR', 'PA']
+
+function ModelVersionsPanel() {
+  const [isPolling, setIsPolling] = useState(false)
+  const [prevTimestamps, setPrevTimestamps] = useState({})
+  const [newlyTrained, setNewlyTrained] = useState(new Set())
+
+  const { data: models, dataUpdatedAt } = useQuery({
+    queryKey: ['models'],
+    queryFn: api.getModels,
+    refetchInterval: isPolling ? 6000 : false,
+    staleTime: 0,
+  })
+
+  // Detect freshly-trained models by comparing trained_at timestamps
+  useEffect(() => {
+    if (!models || !isPolling) return
+    const updated = new Set()
+    for (const [stat, meta] of Object.entries(models)) {
+      if (meta?.trained_at && prevTimestamps[stat] && meta.trained_at !== prevTimestamps[stat]) {
+        updated.add(stat)
+      }
+    }
+    if (updated.size > 0) {
+      setNewlyTrained(prev => new Set([...prev, ...updated]))
+      // Check if all stats have trained
+      const allDone = STAT_ORDER.every(s => models[s]?.trained_at && (
+        updated.has(s) || newlyTrained.has(s) || prevTimestamps[s] === models[s]?.trained_at
+      ))
+      if (updated.size >= 3) setIsPolling(false) // stop once several complete
+    }
+    // Update snapshot
+    const snap = {}
+    for (const [stat, meta] of Object.entries(models)) {
+      snap[stat] = meta?.trained_at
+    }
+    setPrevTimestamps(snap)
+  }, [dataUpdatedAt])
+
+  function startPolling() {
+    if (!models) return
+    const snap = {}
+    for (const [stat, meta] of Object.entries(models)) {
+      snap[stat] = meta?.trained_at
+    }
+    setPrevTimestamps(snap)
+    setNewlyTrained(new Set())
+    setIsPolling(true)
+    // Auto-stop after 10 minutes
+    setTimeout(() => setIsPolling(false), 10 * 60 * 1000)
+  }
+
+  const hasModels = models && STAT_ORDER.some(s => models[s]?.trained_at)
+
+  return (
+    <div className="card space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-semibold text-white">Model Versions</h2>
+        <div className="flex items-center gap-2">
+          {isPolling && (
+            <span className="flex items-center gap-1.5 text-xs text-amber-400 animate-pulse">
+              <RefreshCw size={11} className="animate-spin" /> Watching for updates...
+            </span>
+          )}
+          <button
+            onClick={startPolling}
+            disabled={isPolling}
+            className="text-xs text-brand-400 hover:text-brand-300 disabled:opacity-40"
+          >
+            {isPolling ? 'Polling...' : 'Watch for updates'}
+          </button>
+        </div>
+      </div>
+
+      {!hasModels && (
+        <p className="text-xs text-gray-500">No trained models found. Hit Train Model above to train.</p>
+      )}
+
+      {hasModels && (
+        <div className="grid grid-cols-3 gap-2">
+          {STAT_ORDER.map(stat => {
+            const meta = models?.[stat]
+            const isNew = newlyTrained.has(stat)
+            if (!meta?.trained_at) return (
+              <div key={stat} className="rounded-lg bg-surface-700/40 border border-surface-600 p-2.5 space-y-0.5 opacity-50">
+                <p className="text-xs font-semibold text-gray-400">{stat}</p>
+                <p className="text-xs text-gray-600">Not trained</p>
+              </div>
+            )
+            return (
+              <div
+                key={stat}
+                className={`rounded-lg border p-2.5 space-y-0.5 transition-colors ${
+                  isNew
+                    ? 'bg-emerald-900/20 border-emerald-500/40'
+                    : 'bg-surface-700/40 border-surface-600'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-white">{stat}</p>
+                  {isNew && <span className="text-xs text-emerald-400">new</span>}
+                </div>
+                <p className="text-xs text-gray-400">MAE {meta.cv_mae ?? '—'}</p>
+                <p className="text-xs text-gray-500">{meta.rows ?? '?'} rows</p>
+                <p className="text-xs text-gray-600 truncate" title={meta.trained_at}>
+                  {meta.trained_at ? meta.trained_at.slice(0, 16).replace('T', ' ') : '—'}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <p className="text-xs text-gray-600">
+        After clicking Train Model above, click "Watch for updates" to see timestamps change as each stat trains.
+      </p>
     </div>
   )
 }
