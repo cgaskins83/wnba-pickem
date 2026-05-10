@@ -204,6 +204,8 @@ def compute_edges(stored_lines: list):
         if not game_id:
             logger.debug(f"No DB game for player {item['player_id']} at {item['game_time']} — storing edge without game_id")
 
+        odds_type = item.get("odds_type", "standard")
+
         try:
             pred = predict_single(
                 player_id    = item["player_id"],
@@ -217,7 +219,6 @@ def compute_edges(stored_lines: list):
             continue
 
         model_prob = float(pred["model_prob"])
-        odds_type  = item.get("odds_type", "standard")
 
         # Force direction for demon/goblin picks — both are OVER only on PrizePicks
         if odds_type in ("goblin", "demon"):

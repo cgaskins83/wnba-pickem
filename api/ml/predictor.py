@@ -165,4 +165,38 @@ def run_slate_predictions() -> list:
         except Exception as e:
             logger.warning(f"Prediction skipped for line {line_row['id']}: {e}")
 
+    # Refresh PP edges so the Live Board reflects new predictions immediately
+    try:
+        _refresh_pp_edges()
+    except Exception as e:
+        logger.warning(f"Edge recompute after slate failed: {e}")
+
     return results
+
+
+def _refresh_pp_edges():
+    """Recompute prizepicks_edges from today's stored PP lines using latest predictions."""
+    from etl.prizepicks_client import compute_edges
+
+    with get_conn() as conn:
+        cur = conn.cursor()
+        # Fetch today's lines in the same format compute_edges expects
+        cur.execute("""
+            SELECT pl.id AS line_id, pl.player_id, pl.stat_type,
+                   pl.line_score AS line, pl.game_time,
+                   COALESCE(pl.odds_type, 'standard') AS odds_type
+            FROM prizepicks_lines pl
+            WHERE date(pl.fetched_at) = date('now')
+        """)
+        rows = cur.fetchall()
+        stored = [dict(r) for r in rows]
+
+        # Clear stale edges for today before recomputing
+        conn.execute("""
+            DELETE FROM prizepicks_edges
+            WHERE date(game_time) = date('now')
+        """)
+
+    if stored:
+        compute_edges(stored)
+        logger.info(f"Refreshed PP edges for {len(stored)} lines")
