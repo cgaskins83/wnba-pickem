@@ -208,15 +208,13 @@ def train_model(stat_type: str) -> dict:
     mean_mae = float(np.mean(mae_scores)) if mae_scores else 999.0
     logger.info(f"{stat_type} CV MAE: {mean_mae:.4f}")
 
-    # ── Champion/challenger gate ──────────────────────────────────
     existing_meta = get_model_meta(stat_type)
     champion_mae  = existing_meta.get("cv_mae") if existing_meta else None
-    if champion_mae is not None and mean_mae >= float(champion_mae):
+    if champion_mae is not None:
         logger.info(
-            f"{stat_type}: challenger MAE {mean_mae:.4f} >= champion {champion_mae:.4f}"
-            " — keeping champion"
+            f"{stat_type}: previous MAE {champion_mae:.4f} → new MAE {mean_mae:.4f}"
+            f" ({'improved' if mean_mae < float(champion_mae) else 'regressed'}) — retraining"
         )
-        return {**existing_meta, "status": "champion_retained"}
 
     # ── Train final bundle on full dataset ───────────────────────
     final_bundle = _make_bundle(X, y)
