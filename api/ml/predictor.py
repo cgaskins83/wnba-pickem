@@ -20,6 +20,15 @@ logger = logging.getLogger(__name__)
 OVER_ODDS  = -115
 UNDER_ODDS = -115
 
+# Minimum gap (|mu - line|) below which a pick is suppressed as below-noise-floor.
+# Set at ~25% of each stat's MAE — at this distance the signal is indistinguishable
+# from model noise. Keyed by stat_type.
+MIN_GAP = {
+    "PTS": 1.0, "REB": 0.5,  "AST": 0.3,
+    "STL": 0.2, "BLK": 0.15, "3PM": 0.2,
+    "PRA": 1.5, "PR":  1.5,  "PA":  1.25,
+}
+
 
 def american_to_decimal(odds: int) -> float:
     return (odds / 100 + 1) if odds > 0 else (100 / abs(odds) + 1)
@@ -99,6 +108,21 @@ def _get_shrinkage(player_id: int, game_id: int, stat_type: str, k: int = 5) -> 
     return weight, n, prior_avg
 
 
+def _log_suppressed(player_id, game_id, stat_type, line, reason,
+                    mu_raw, median_raw, mu_blended, median_blended,
+                    n_season_games, shrink_weight, prob_over, direction):
+    with get_conn() as conn:
+        conn.execute("""
+            INSERT INTO suppressed_picks
+              (player_id, game_id, stat_type, line_score, suppression_reason,
+               mu_raw, median_raw, mu_blended, median_blended,
+               n_season_games, shrink_weight, prob_over, model_direction)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (player_id, game_id, stat_type, line, reason,
+              mu_raw, median_raw, mu_blended, median_blended,
+              n_season_games, shrink_weight, prob_over, direction))
+
+
 def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                    prop_line_id: int = None, store: bool = True) -> dict:
     model = load_model(stat_type)
@@ -114,43 +138,82 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
 
     X = pd.DataFrame([feat])[FEATURE_COLUMNS].fillna(0)
 
-    # ── Early-season shrinkage ────────────────────────────────────
-    # weight = n / (n + k): 0.0 at n=0, ~0.67 at n=10, ~0.91 at n=45
+    # ── Step 1: Raw model output (pre-shrinkage) ──────────────────
+    if _is_lgbm_bundle(model):
+        floor_pred   = float(model["q15"].predict(X)[0])
+        median_raw   = float(model["q50"].predict(X)[0])
+        ceiling_pred = float(model["q85"].predict(X)[0])
+        mu_raw       = max(float(model["tweedie"].predict(X)[0]), 0.01)
+        phi          = float(model.get("phi", meta.get("phi", 2.5)))
+    else:
+        floor_pred = median_raw = ceiling_pred = mu_raw = phi = None
+
+    # ── Step 2: Bayesian shrinkage — blend toward career baseline ──
+    # weight = n / (n + k): 0.0 at n=0 → pure baseline; ~0.9 at n=45 → mostly model
     shrink_weight, n_season_games, prior_avg = _get_shrinkage(player_id, game_id, stat_type)
-    # Rookie/new signing with n=0 and no career history — suppress pick
-    baseline_only = (shrink_weight == 0.0 and prior_avg is None)
 
     if _is_lgbm_bundle(model):
-        # ── LightGBM quantile + Tweedie path ─────────────────────
-        floor_pred   = float(model["q15"].predict(X)[0])
-        median_pred  = float(model["q50"].predict(X)[0])
-        ceiling_pred = float(model["q85"].predict(X)[0])
-        mu           = float(model["tweedie"].predict(X)[0])
-        mu           = max(mu, 0.01)
-        phi          = float(model.get("phi", meta.get("phi", 2.5)))
-
-        # Blend toward prior career baseline when current-season sample is thin
         if prior_avg is not None and shrink_weight < 1.0:
-            mu          = shrink_weight * mu + (1 - shrink_weight) * prior_avg
-            median_pred = shrink_weight * median_pred + (1 - shrink_weight) * prior_avg
-            mu          = max(mu, 0.01)
+            mu_blended     = max(shrink_weight * mu_raw + (1 - shrink_weight) * prior_avg, 0.01)
+            median_blended = shrink_weight * median_raw + (1 - shrink_weight) * prior_avg
+        else:
+            mu_blended     = mu_raw
+            median_blended = median_raw
 
-        sigma        = math.sqrt(max(phi * mu, 0.01))
-
-        prob_over_val  = p_over(mu, line, sigma)
-        prob_under_val = p_under(mu, line, sigma)
+        sigma          = math.sqrt(max(phi * mu_blended, 0.01))
+        prob_over_val  = p_over(mu_blended, line, sigma)
+        prob_under_val = p_under(mu_blended, line, sigma)
+        mu             = mu_blended
+        median_pred    = median_blended
     else:
-        # ── Legacy GBC path ──────────────────────────────────────
+        # Legacy GBC — no shrinkage path
         prob_over_val  = float(model.predict_proba(X)[0][1])
         prob_under_val = 1 - prob_over_val
-        floor_pred = median_pred = ceiling_pred = mu = sigma = None
+        mu_blended = median_blended = mu = median_pred = sigma = None
+        mu_raw = median_raw = None
 
-    direction  = "OVER" if prob_over_val >= prob_under_val else "UNDER"
-    eff_prob   = prob_over_val if direction == "OVER" else prob_under_val
-    edge_pct   = round((eff_prob - 0.5) * 100, 2)
+    direction = "OVER" if prob_over_val >= prob_under_val else "UNDER"
+    eff_prob  = prob_over_val if direction == "OVER" else prob_under_val
+    edge_pct  = round((eff_prob - 0.5) * 100, 2)
 
-    # Suppress picks with no career history — model prediction is untrustworthy
-    if baseline_only:
+    # ── Step 3: Three-layer suppression filter ────────────────────
+    # Each layer operates on already-corrected (blended) data.
+    # All triggered reasons are collected; pick is suppressed if any fire.
+    suppression_reason = None
+
+    # Layer 1 — no career history: n=0 and no prior avg (rookie / new signing)
+    if shrink_weight == 0.0 and prior_avg is None:
+        suppression_reason = "baseline_only"
+
+    # Layer 2 — direction disagreement: median_pred and prob-based direction
+    # land on opposite sides of the line. Tweedie and quantile model disagree
+    # after blending — genuinely uncertain territory.
+    elif median_blended is not None:
+        median_dir = "OVER" if median_blended >= line else "UNDER"
+        if median_dir != direction:
+            suppression_reason = "direction_disagreement"
+
+    # Layer 3 — below noise floor: |mu - line| is smaller than model MAE noise.
+    # Both models agree on direction but the gap is too thin to trust.
+    if suppression_reason is None and mu_blended is not None:
+        min_gap = MIN_GAP.get(stat_type.upper(), 0.5)
+        if abs(mu_blended - line) < min_gap:
+            suppression_reason = "below_noise_floor"
+
+    if suppression_reason:
+        logger.info(
+            f"Suppressed player={player_id} {stat_type} line={line} "
+            f"mu_raw={mu_raw} mu_blended={mu_blended} median_blended={median_blended} "
+            f"reason={suppression_reason}"
+        )
+        _log_suppressed(
+            player_id, game_id, stat_type, line, suppression_reason,
+            mu_raw, median_raw, mu_blended, median_blended,
+            n_season_games, shrink_weight, prob_over_val, direction,
+        )
+
+    # ── Tier assignment ───────────────────────────────────────────
+    if suppression_reason:
         tier = "NONE"
     elif edge_pct >= 9:
         tier = "A"
@@ -167,30 +230,30 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     ev        = round(eff_prob * 1.0 - (1 - eff_prob) * 1.0, 4)
 
     result = {
-        "player_id":       player_id,
-        "game_id":         game_id,
-        "stat_type":       stat_type,
-        "line_score":      line,
-        "model_prob":      round(prob_over_val, 4),
-        "prob_under":      round(prob_under_val, 4),
-        "floor_pred":      round(floor_pred,    2) if floor_pred   is not None else None,
-        "median_pred":     round(median_pred,   2) if median_pred  is not None else None,
-        "ceiling_pred":    round(ceiling_pred,  2) if ceiling_pred is not None else None,
-        "mu":              round(mu,    3)          if mu    is not None else None,
-        "sigma":           round(sigma, 3)          if sigma is not None else None,
-        "edge_pct":        edge_pct,
-        "confidence_tier": tier,
-        "model_direction": direction,
-        "kelly_full":      k_full,
-        "kelly_half":      k_half,
-        "kelly_quarter":   k_quarter,
-        "ev_per_unit":     ev,
-        "model_version":   meta.get("version", "unknown"),
-        "feature_json":    feat,
-        "prop_line_id":    prop_line_id,
-        "n_season_games":  n_season_games,
-        "shrink_weight":   round(shrink_weight, 3),
-        "baseline_only":   baseline_only,
+        "player_id":          player_id,
+        "game_id":            game_id,
+        "stat_type":          stat_type,
+        "line_score":         line,
+        "model_prob":         round(prob_over_val, 4),
+        "prob_under":         round(prob_under_val, 4),
+        "floor_pred":         round(floor_pred,       2) if floor_pred    is not None else None,
+        "median_pred":        round(median_pred,      2) if median_pred   is not None else None,
+        "ceiling_pred":       round(ceiling_pred,     2) if ceiling_pred  is not None else None,
+        "mu":                 round(mu,               3) if mu            is not None else None,
+        "sigma":              round(sigma,            3) if sigma         is not None else None,
+        "edge_pct":           edge_pct,
+        "confidence_tier":    tier,
+        "model_direction":    direction,
+        "kelly_full":         k_full,
+        "kelly_half":         k_half,
+        "kelly_quarter":      k_quarter,
+        "ev_per_unit":        ev,
+        "model_version":      meta.get("version", "unknown"),
+        "feature_json":       feat,
+        "prop_line_id":       prop_line_id,
+        "n_season_games":     n_season_games,
+        "shrink_weight":      round(shrink_weight, 3),
+        "suppression_reason": suppression_reason,
     }
 
     if store:

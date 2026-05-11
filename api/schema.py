@@ -305,6 +305,30 @@ CREATE TABLE IF NOT EXISTS underdog_edges (
 CREATE INDEX IF NOT EXISTS idx_ud_edges_tier   ON underdog_edges(tier, created_at);
 CREATE INDEX IF NOT EXISTS idx_ud_edges_player ON underdog_edges(player_id, stat_type);
 
+-- ── Suppressed Picks ──────────────────────────────────────────
+-- Picks filtered out by the three-layer prediction pipeline.
+-- Stores pre- and post-shrinkage values so audits can determine
+-- which filter(s) did the most work over time.
+CREATE TABLE IF NOT EXISTS suppressed_picks (
+  id                  INTEGER PRIMARY KEY,
+  player_id           INTEGER REFERENCES players(id),
+  game_id             INTEGER REFERENCES games(id),
+  stat_type           TEXT NOT NULL,
+  line_score          REAL NOT NULL,
+  suppression_reason  TEXT NOT NULL,  -- 'baseline_only', 'direction_disagreement', 'below_noise_floor'
+  mu_raw              REAL,           -- Tweedie mu before shrinkage
+  median_raw          REAL,           -- q50 before shrinkage
+  mu_blended          REAL,           -- Tweedie mu after shrinkage
+  median_blended      REAL,           -- q50 after shrinkage
+  n_season_games      INTEGER,
+  shrink_weight       REAL,
+  prob_over           REAL,
+  model_direction     TEXT,
+  created_at          TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_suppressed_reason ON suppressed_picks(suppression_reason, created_at);
+CREATE INDEX IF NOT EXISTS idx_suppressed_player ON suppressed_picks(player_id, stat_type);
+
 -- ── System Status ──────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS system_status (
   key        TEXT PRIMARY KEY,
