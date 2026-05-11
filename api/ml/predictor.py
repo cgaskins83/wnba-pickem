@@ -280,27 +280,41 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
 
 
 def run_slate_predictions() -> list:
-    """Run predictions for all standard PrizePicks lines on today's games."""
+    """Run predictions for all standard PrizePicks lines within the upcoming display window."""
     results = []
     with get_conn() as conn:
         cur = conn.cursor()
+        # Query lines fetched today with game_time in the next 2 days.
+        # No JOIN to games — game_id is looked up separately so lines without
+        # a scheduled game in the DB (e.g. tomorrow's games) are still predicted.
         cur.execute("""
-            SELECT pl.id, pl.player_id, g.id AS game_id, pl.stat_type, pl.line_score
+            SELECT pl.id, pl.player_id, pl.stat_type, pl.line_score, pl.game_time,
+                   COALESCE(pl.odds_type, 'standard') AS odds_type
             FROM prizepicks_lines pl
-            JOIN players p ON p.id = pl.player_id
-            JOIN games g ON g.home_team_id = p.team_id OR g.away_team_id = p.team_id
-            WHERE date(g.game_time) = date('now')
-              AND g.status IN ('scheduled', 'in_progress')
+            WHERE date(pl.fetched_at) = date('now')
+              AND pl.game_time > datetime('now', '-3 hours')
+              AND pl.game_time < date('now', '+2 days') || 'T07:00:00'
               AND COALESCE(pl.odds_type, 'standard') = 'standard'
-              AND date(pl.fetched_at) = date('now')
         """)
         lines = cur.fetchall()
 
     for line_row in lines:
+        # Resolve game_id from games table — NULL is fine, predict_single handles it
+        game_id = None
+        if line_row["game_time"]:
+            with get_conn() as conn:
+                row = conn.execute("""
+                    SELECT g.id FROM games g
+                    JOIN players p ON p.team_id IN (g.home_team_id, g.away_team_id)
+                    WHERE p.id = ? AND date(g.game_time) = date(?)
+                    LIMIT 1
+                """, (line_row["player_id"], line_row["game_time"])).fetchone()
+                game_id = row["id"] if row else None
+
         try:
             pred = predict_single(
                 player_id    = line_row["player_id"],
-                game_id      = line_row["game_id"],
+                game_id      = game_id,
                 stat_type    = line_row["stat_type"],
                 line         = float(line_row["line_score"]),
                 prop_line_id = None,
@@ -309,7 +323,7 @@ def run_slate_predictions() -> list:
         except Exception as e:
             logger.warning(f"Prediction skipped for line {line_row['id']}: {e}")
 
-    # Refresh PP edges so the Live Board reflects new predictions immediately
+    # Refresh PP edges so the board reflects new predictions immediately
     try:
         _refresh_pp_edges()
     except Exception as e:
@@ -319,26 +333,28 @@ def run_slate_predictions() -> list:
 
 
 def _refresh_pp_edges():
-    """Recompute prizepicks_edges from today's stored PP lines using latest predictions."""
+    """Recompute prizepicks_edges from lines fetched today within the display window."""
     from etl.prizepicks_client import compute_edges
 
     with get_conn() as conn:
         cur = conn.cursor()
-        # Fetch today's lines in the same format compute_edges expects
         cur.execute("""
             SELECT pl.id AS line_id, pl.player_id, pl.stat_type,
                    pl.line_score AS line, pl.game_time,
                    COALESCE(pl.odds_type, 'standard') AS odds_type
             FROM prizepicks_lines pl
             WHERE date(pl.fetched_at) = date('now')
+              AND pl.game_time > datetime('now', '-3 hours')
+              AND pl.game_time < date('now', '+2 days') || 'T07:00:00'
         """)
         rows = cur.fetchall()
         stored = [dict(r) for r in rows]
 
-        # Clear stale edges for today before recomputing
+        # Clear stale edges within the window before recomputing
         conn.execute("""
             DELETE FROM prizepicks_edges
-            WHERE date(game_time) = date('now')
+            WHERE game_time > datetime('now', '-3 hours')
+              AND game_time < date('now', '+2 days') || 'T07:00:00'
         """)
 
     if stored:
