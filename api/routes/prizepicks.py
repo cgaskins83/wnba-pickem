@@ -17,7 +17,7 @@ def get_edges(
         conditions = [
             "pe.tier != 'NONE'",
             "pe.game_time > datetime('now', '-3 hours')",
-            "pe.game_time <  date('now', '+1 day') || 'T07:00:00'",
+            "pe.game_time <  date('now', '+2 days') || 'T07:00:00'",
         ]
         params = []
 

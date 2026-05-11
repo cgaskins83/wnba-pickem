@@ -84,7 +84,7 @@ def fetch_projections() -> dict:
     r = httpx.get(
         f"{PP_BASE}/projections",
         params={"league_id": PP_LEAGUE_ID, "per_page": 250, "single_stat": True,
-                "in_game": True, "state_code": "CA", "game_mode": "prizepools"},
+                "state_code": "CA", "game_mode": "prizepools"},
         headers=headers,
         timeout=30,
     )
