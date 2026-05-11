@@ -11,7 +11,7 @@ import pandas as pd
 from datetime import datetime
 
 from db import get_conn
-from ml.features import build_feature_row, FEATURE_COLUMNS
+from ml.features import build_feature_row, FEATURE_COLUMNS, STAT_COL_MAP
 from ml.trainer import load_model, get_model_meta
 from ml.prob_utils import p_over, p_under
 
@@ -37,6 +37,68 @@ def _is_lgbm_bundle(model) -> bool:
     return isinstance(model, dict) and "tweedie" in model
 
 
+def _get_shrinkage(player_id: int, game_id: int, stat_type: str, k: int = 5) -> tuple:
+    """
+    Bayesian shrinkage: weight = n / (n + k).
+    Returns (weight, n_season_games, prior_avg).
+
+    Cases:
+      n=0, prior exists  → weight=0.0, use 100% career baseline (injury return)
+      n=0, no prior      → weight=0.0, prior_avg=None (rookie — caller suppresses pick)
+      n≥1, prior exists  → blend model and baseline smoothly
+      game_id=None       → weight=1.0, skip shrinkage
+    """
+    col = STAT_COL_MAP.get(stat_type.upper())
+    if not col:
+        return 1.0, 99, None
+
+    with get_conn() as conn:
+        current_season = None
+        if game_id:
+            row = conn.execute("SELECT season FROM games WHERE id = ?", (game_id,)).fetchone()
+            current_season = row["season"] if row else None
+        if not current_season:
+            return 1.0, 99, None
+
+        # Per-player current-season game count (excludes the game being predicted)
+        n_row = conn.execute(f"""
+            SELECT COUNT(*) AS n FROM player_logs pl
+            JOIN games g ON g.id = pl.game_id
+            WHERE pl.player_id = ?
+              AND g.season = ?
+              AND (? = 0 OR g.id != ?)
+              AND pl.{col} IS NOT NULL
+              AND pl.exclude_blowout = 0
+              AND pl.exclude_injury_out = 0
+        """, (player_id, current_season, game_id or 0, game_id or 0)).fetchone()
+        n = n_row["n"] if n_row else 0
+
+        weight = n / (n + k)
+
+        # No shrinkage needed once weight is high enough
+        if weight >= 0.9:
+            return weight, n, None
+
+        # Prior career average — last 30 games before current season
+        prior_row = conn.execute(f"""
+            SELECT AVG(val) AS avg_val FROM (
+                SELECT pl.{col} AS val
+                FROM player_logs pl
+                JOIN games g ON g.id = pl.game_id
+                WHERE pl.player_id = ?
+                  AND g.season < ?
+                  AND pl.{col} IS NOT NULL
+                  AND pl.exclude_blowout = 0
+                  AND pl.exclude_injury_out = 0
+                ORDER BY g.game_time DESC
+                LIMIT 30
+            )
+        """, (player_id, current_season)).fetchone()
+        prior_avg = float(prior_row["avg_val"]) if prior_row and prior_row["avg_val"] else None
+
+    return weight, n, prior_avg
+
+
 def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                    prop_line_id: int = None, store: bool = True) -> dict:
     model = load_model(stat_type)
@@ -52,6 +114,12 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
 
     X = pd.DataFrame([feat])[FEATURE_COLUMNS].fillna(0)
 
+    # ── Early-season shrinkage ────────────────────────────────────
+    # weight = n / (n + k): 0.0 at n=0, ~0.67 at n=10, ~0.91 at n=45
+    shrink_weight, n_season_games, prior_avg = _get_shrinkage(player_id, game_id, stat_type)
+    # Rookie/new signing with n=0 and no career history — suppress pick
+    baseline_only = (shrink_weight == 0.0 and prior_avg is None)
+
     if _is_lgbm_bundle(model):
         # ── LightGBM quantile + Tweedie path ─────────────────────
         floor_pred   = float(model["q15"].predict(X)[0])
@@ -60,6 +128,13 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         mu           = float(model["tweedie"].predict(X)[0])
         mu           = max(mu, 0.01)
         phi          = float(model.get("phi", meta.get("phi", 2.5)))
+
+        # Blend toward prior career baseline when current-season sample is thin
+        if prior_avg is not None and shrink_weight < 1.0:
+            mu          = shrink_weight * mu + (1 - shrink_weight) * prior_avg
+            median_pred = shrink_weight * median_pred + (1 - shrink_weight) * prior_avg
+            mu          = max(mu, 0.01)
+
         sigma        = math.sqrt(max(phi * mu, 0.01))
 
         prob_over_val  = p_over(mu, line, sigma)
@@ -74,7 +149,10 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     eff_prob   = prob_over_val if direction == "OVER" else prob_under_val
     edge_pct   = round((eff_prob - 0.5) * 100, 2)
 
-    if edge_pct >= 9:
+    # Suppress picks with no career history — model prediction is untrustworthy
+    if baseline_only:
+        tier = "NONE"
+    elif edge_pct >= 9:
         tier = "A"
     elif edge_pct >= 5:
         tier = "B"
@@ -110,6 +188,9 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         "model_version":   meta.get("version", "unknown"),
         "feature_json":    feat,
         "prop_line_id":    prop_line_id,
+        "n_season_games":  n_season_games,
+        "shrink_weight":   round(shrink_weight, 3),
+        "baseline_only":   baseline_only,
     }
 
     if store:
