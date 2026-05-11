@@ -44,32 +44,36 @@ def list_predictions(
                    pred.kelly_full, pred.kelly_half, pred.kelly_quarter,
                    pred.ev_per_unit, pred.model_version, pred.created_at,
                    p.name AS player_name, p.position,
-                   t.abbreviation  AS team_abbr,
-                   g.game_time,
-                   CASE WHEN g.home_team_id = p.team_id
-                        THEN at2.abbreviation
-                        ELSE ht.abbreviation
-                   END AS opp_abbr
+                   t.abbreviation AS team_abbr,
+                   COALESCE(g.game_time, pe.game_time) AS game_time,
+                   CASE WHEN g.home_team_id = p.team_id THEN at2.abbreviation
+                        WHEN g.away_team_id = p.team_id THEN ht.abbreviation
+                   END AS opp_abbr,
+                   CASE WHEN pred.game_id IS NULL THEN 'partial' ELSE 'full' END AS feature_completeness
             FROM predictions pred
-            JOIN players p   ON p.id  = pred.player_id
-            JOIN teams t     ON t.id  = p.team_id
-            JOIN games g     ON g.id  = pred.game_id
-            JOIN teams ht    ON ht.id = g.home_team_id
-            JOIN teams at2   ON at2.id = g.away_team_id
+            JOIN players p    ON p.id   = pred.player_id
+            JOIN teams t      ON t.id   = p.team_id
+            LEFT JOIN games g ON g.id   = pred.game_id
+            LEFT JOIN teams ht  ON ht.id  = g.home_team_id
+            LEFT JOIN teams at2 ON at2.id = g.away_team_id
+            LEFT JOIN prizepicks_edges pe
+                   ON pe.player_id = pred.player_id
+                  AND pe.stat_type = pred.stat_type
+                  AND ABS(pe.line_score - pred.line_score) < 0.01
+                  AND date(pe.game_time) = date(pred.created_at)
             WHERE pred.id IN (
                 SELECT MAX(id) FROM predictions
                 WHERE {dedup_where}
                 GROUP BY player_id, stat_type, game_id
             )
-            AND g.game_time > datetime('now', '-3 hours')
-            AND g.game_time <  date('now', '+1 day') || 'T07:00:00'
-            AND g.status != 'final'
+            AND COALESCE(g.game_time, pe.game_time) > datetime('now', '-3 hours')
+            AND COALESCE(g.game_time, pe.game_time) < date('now', '+2 days') || 'T07:00:00'
+            AND COALESCE(g.status, 'scheduled') != 'final'
             AND NOT EXISTS (
                 SELECT 1 FROM prizepicks_lines pl
                 WHERE pl.player_id = pred.player_id
                   AND pl.stat_type = pred.stat_type
                   AND ABS(pl.line_score - pred.line_score) < 0.01
-                  AND date(pl.game_time) = date(g.game_time)
                   AND pl.odds_type IN ('goblin', 'demon')
             )
             ORDER BY pred.edge_pct DESC
