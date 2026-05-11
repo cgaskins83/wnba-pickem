@@ -46,6 +46,10 @@ def _is_lgbm_bundle(model) -> bool:
     return isinstance(model, dict) and "tweedie" in model
 
 
+def cap_probability(p_over: float, floor: float = 0.05, ceiling: float = 0.95) -> float:
+    return max(floor, min(ceiling, p_over))
+
+
 def _get_shrinkage(player_id: int, game_id: int, stat_type: str, k: int = 5) -> tuple:
     """
     Bayesian shrinkage: weight = n / (n + k).
@@ -111,16 +115,19 @@ def _get_shrinkage(player_id: int, game_id: int, stat_type: str, k: int = 5) -> 
 def _log_suppressed(player_id, game_id, stat_type, line, reason,
                     mu_raw, median_raw, mu_blended, median_blended,
                     n_season_games, shrink_weight, prob_over, direction):
-    with get_conn() as conn:
-        conn.execute("""
-            INSERT INTO suppressed_picks
-              (player_id, game_id, stat_type, line_score, suppression_reason,
-               mu_raw, median_raw, mu_blended, median_blended,
-               n_season_games, shrink_weight, prob_over, model_direction)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, (player_id, game_id, stat_type, line, reason,
-              mu_raw, median_raw, mu_blended, median_blended,
-              n_season_games, shrink_weight, prob_over, direction))
+    try:
+        with get_conn() as conn:
+            conn.execute("""
+                INSERT INTO suppressed_picks
+                  (player_id, game_id, stat_type, line_score, suppression_reason,
+                   mu_raw, median_raw, mu_blended, median_blended,
+                   n_season_games, shrink_weight, prob_over, model_direction)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """, (player_id, game_id, stat_type, line, reason,
+                  mu_raw, median_raw, mu_blended, median_blended,
+                  n_season_games, shrink_weight, prob_over, direction))
+    except Exception as e:
+        logger.warning(f"suppressed_picks log failed ({reason}): {e}")
 
 
 def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
@@ -172,6 +179,14 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         mu_blended = median_blended = mu = median_pred = sigma = None
         mu_raw = median_raw = None
 
+    # ── Confidence capping — floor 5%, ceiling 95% ───────────────
+    # Prevents extreme probabilities (1-3%) from generating misleadingly
+    # large edges. Applied before direction/edge so all downstream values
+    # (EV, Kelly, tier) reflect the capped probability.
+    prob_over_raw  = prob_over_val  # preserve for suppression audit log
+    prob_over_val  = cap_probability(prob_over_val)
+    prob_under_val = 1 - prob_over_val
+
     direction = "OVER" if prob_over_val >= prob_under_val else "UNDER"
     eff_prob  = prob_over_val if direction == "OVER" else prob_under_val
     edge_pct  = round((eff_prob - 0.5) * 100, 2)
@@ -209,7 +224,7 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         _log_suppressed(
             player_id, game_id, stat_type, line, suppression_reason,
             mu_raw, median_raw, mu_blended, median_blended,
-            n_season_games, shrink_weight, prob_over_val, direction,
+            n_season_games, shrink_weight, prob_over_raw, direction,
         )
 
     # ── Tier assignment ───────────────────────────────────────────
