@@ -42,7 +42,10 @@ def get_edges(
                    t.abbreviation AS team_abbr,
                    opp.abbreviation AS opp_abbr,
                    COALESCE(pl.odds_type, 'standard') AS odds_type,
-                   pred.median_pred AS model_pred
+                   pred.median_pred AS model_pred,
+                   CASE WHEN pe.game_id IS NULL THEN 'partial'
+                        ELSE COALESCE(pred.feature_completeness, 'full')
+                   END AS feature_completeness
             FROM prizepicks_edges pe
             JOIN players p  ON p.id = pe.player_id
             JOIN teams t    ON t.id = p.team_id
@@ -53,7 +56,7 @@ def get_edges(
                 ELSE g.home_team_id
             END
             LEFT JOIN (
-                SELECT player_id, stat_type, game_id, median_pred
+                SELECT player_id, stat_type, game_id, median_pred, feature_completeness
                 FROM predictions
                 WHERE id IN (
                     SELECT MAX(id) FROM predictions GROUP BY player_id, stat_type, game_id

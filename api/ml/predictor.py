@@ -251,9 +251,10 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         "model_version":      meta.get("version", "unknown"),
         "feature_json":       feat,
         "prop_line_id":       prop_line_id,
-        "n_season_games":     n_season_games,
-        "shrink_weight":      round(shrink_weight, 3),
-        "suppression_reason": suppression_reason,
+        "n_season_games":        n_season_games,
+        "shrink_weight":         round(shrink_weight, 3),
+        "suppression_reason":    suppression_reason,
+        "feature_completeness":  "full" if game_id else "partial",
     }
 
     if store:
@@ -264,8 +265,9 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                    model_prob, edge_pct, confidence_tier, model_direction,
                    kelly_full, kelly_half, kelly_quarter, ev_per_unit,
                    model_version, feature_json,
-                   floor_pred, median_pred, ceiling_pred, mu, sigma)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   floor_pred, median_pred, ceiling_pred, mu, sigma,
+                   feature_completeness)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (
                 player_id, game_id, prop_line_id, stat_type, line,
                 result["model_prob"], edge_pct, tier, direction,
@@ -273,6 +275,7 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                 result["model_version"], json.dumps(feat),
                 result["floor_pred"], result["median_pred"],
                 result["ceiling_pred"], result["mu"], result["sigma"],
+                result["feature_completeness"],
             ))
             result["id"] = cur.lastrowid
 

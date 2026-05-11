@@ -399,7 +399,8 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         "ALTER TABLE pick_results      ADD COLUMN game_id      INTEGER",
         "ALTER TABLE pick_results      ADD COLUMN model_prob   REAL",
         "ALTER TABLE pick_results      ADD COLUMN source       TEXT DEFAULT 'live'",
-        "ALTER TABLE prizepicks_lines  ADD COLUMN odds_type    TEXT DEFAULT 'standard'",
+        "ALTER TABLE prizepicks_lines  ADD COLUMN odds_type           TEXT DEFAULT 'standard'",
+        "ALTER TABLE predictions       ADD COLUMN feature_completeness TEXT DEFAULT 'full'",
     ]
     with get_conn() as conn:
         for stmt in _migrations:
