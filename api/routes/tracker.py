@@ -110,30 +110,38 @@ def model_health():
         cur = conn.cursor()
 
         def _rolling(days: int):
-            cur.execute(f"""
+            # Filter by game date (g.game_time), not settled_at.
+            # settled_at = when the reconciler ran, so backtest batches and
+            # nightly reconciles all share the same timestamp — making the
+            # 7-day and 30-day windows identical if everything was reconciled
+            # in the same run. Game date is the meaningful cutoff.
+            modifier = f"-{days} days"
+            cur.execute("""
                 SELECT
-                    tier,
+                    pr.tier,
                     COUNT(*) AS total,
-                    ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS win_rate
-                FROM pick_results
-                WHERE tier != 'NONE'
-                  AND source IN ('live', 'live_underdog')
-                  AND settled_at >= datetime('now', '-{days} days')
-                GROUP BY tier
-                ORDER BY CASE tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END
-            """)
+                    ROUND(AVG(CASE WHEN pr.result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS win_rate
+                FROM pick_results pr
+                JOIN games g ON g.id = pr.game_id
+                WHERE pr.tier != 'NONE'
+                  AND pr.source IN ('live', 'live_underdog')
+                  AND date(g.game_time) >= date('now', ?)
+                GROUP BY pr.tier
+                ORDER BY CASE pr.tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END
+            """, (modifier,))
             return [dict(r) for r in cur.fetchall()]
 
         rolling_7d  = _rolling(7)
         rolling_30d = _rolling(30)
 
-        # Elite (A-tier) last 20 picks alert
+        # Elite (A-tier) last 20 picks alert — order by game date, not settled_at
         cur.execute("""
-            SELECT ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS rate
+            SELECT ROUND(AVG(CASE WHEN pr.result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS rate
             FROM (
-                SELECT result FROM pick_results
-                WHERE tier = 'A' AND source IN ('live', 'live_underdog')
-                ORDER BY settled_at DESC LIMIT 20
+                SELECT pr.result FROM pick_results pr
+                JOIN games g ON g.id = pr.game_id
+                WHERE pr.tier = 'A' AND pr.source IN ('live', 'live_underdog')
+                ORDER BY g.game_time DESC LIMIT 20
             )
         """)
         elite_row  = cur.fetchone()

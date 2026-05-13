@@ -409,6 +409,20 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
             except Exception:
                 pass  # column already exists — safe to ignore
 
+    # ── Data fix: deduplicate pick_results from pre-dedup-fix era ───
+    # Before the prizepicks_lines dedup fix, each daily fetch appended
+    # duplicate lines → duplicate edges → duplicate pick_results rows.
+    # Keep only the lowest-id row per (player_id, game_id, stat_type, source).
+    with get_conn() as conn:
+        conn.execute("""
+            DELETE FROM pick_results
+            WHERE id NOT IN (
+                SELECT MIN(id)
+                FROM pick_results
+                GROUP BY player_id, game_id, stat_type, source
+            )
+        """)
+
     print("[schema] Tables created / verified OK")
 
 
