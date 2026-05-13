@@ -28,10 +28,16 @@ def load_history(background_tasks: BackgroundTasks):
     """
     def _run():
         from etl.espn_client import ingest_three_seasons
+        from etl.rolling_stats import refresh_all_rolling
+        from etl.defense_ratings import refresh_defense_ratings
         import logging
-        logging.getLogger(__name__).info("Historical load started")
+        log = logging.getLogger(__name__)
+        log.info("Historical load started")
         results = ingest_three_seasons(throttle=0.4)
-        logging.getLogger(__name__).info(f"Historical load done: {results}")
+        log.info(f"Historical load done: {results}")
+        refresh_all_rolling()
+        refresh_defense_ratings()
+        log.info("Post-ingest stats refresh complete")
 
     background_tasks.add_task(_run)
     return {"status": "started", "note": "Loading 2022–present game logs in background"}
