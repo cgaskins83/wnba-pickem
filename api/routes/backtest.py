@@ -103,6 +103,21 @@ def reconcile_results(background_tasks: BackgroundTasks):
     return {"status": "started", "note": "Reconciling results in background"}
 
 
+@router.delete("/backtest/ingestion-progress/{date_str}")
+def clear_ingestion_progress(date_str: str):
+    """
+    Remove a date from ingestion_progress so the next sync re-fetches it.
+    Use when a date was marked as ingested prematurely (e.g. games still in progress).
+    date_str format: YYYYMMDD
+    """
+    with get_conn() as conn:
+        cur = conn.execute(
+            "DELETE FROM ingestion_progress WHERE date_str = ?", (date_str,)
+        )
+        deleted = cur.rowcount
+    return {"date_str": date_str, "deleted": deleted}
+
+
 @router.get("/backtest/status")
 def backtest_status():
     """Summary of backtest results currently in pick_results."""
