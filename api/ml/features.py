@@ -5,6 +5,13 @@ import numpy as np
 from datetime import datetime
 from db import get_conn
 
+def _weighted_l5(values: list, decay: float = 0.75) -> float:
+    """Exponential decay average — most recent game weighted highest."""
+    v = np.array(values[-5:], dtype=float)
+    weights = np.array([decay ** i for i in range(len(v) - 1, -1, -1)])
+    return float(np.average(v, weights=weights))
+
+
 STAT_COL_MAP = {
     "PTS": "points",
     "REB": "rebounds",
@@ -221,8 +228,8 @@ def build_feature_row(player_id: int, game_id: int, stat_type: str, line: float)
 
         mins_vals  = [float(r["minutes"] or 0) for r in logs[:5] if r["minutes"]]
         usage_vals = [float(r["usage_rate"] or 0) for r in logs[:5] if r["usage_rate"]]
-        minutes_proj = float(np.mean(mins_vals))  if mins_vals  else 28.0
-        usage_proj   = float(np.mean(usage_vals)) if usage_vals else 0.22
+        minutes_proj = _weighted_l5(mins_vals,  decay=0.75) if mins_vals  else 28.0
+        usage_proj   = _weighted_l5(usage_vals, decay=0.75) if usage_vals else 0.22
 
     return {
         "l3_avg":           round(l3,           3),
