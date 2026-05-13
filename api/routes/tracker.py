@@ -135,7 +135,7 @@ def model_health():
 
         # Elite (A-tier) last 20 picks alert — order by game date, fall back to settled_at
         cur.execute("""
-            SELECT ROUND(AVG(CASE WHEN pr.result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS rate
+            SELECT ROUND(AVG(CASE WHEN result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS rate
             FROM (
                 SELECT pr.result FROM pick_results pr
                 LEFT JOIN games g ON g.id = pr.game_id
