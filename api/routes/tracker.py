@@ -110,11 +110,10 @@ def model_health():
         cur = conn.cursor()
 
         def _rolling(days: int):
-            # Filter by game date (g.game_time), not settled_at.
-            # settled_at = when the reconciler ran, so backtest batches and
-            # nightly reconciles all share the same timestamp — making the
-            # 7-day and 30-day windows identical if everything was reconciled
-            # in the same run. Game date is the meaningful cutoff.
+            # Filter by game date where available, fall back to settled_at.
+            # game_id can be NULL for older live picks (added via migration),
+            # so LEFT JOIN — otherwise the INNER JOIN silently drops all rows
+            # with no game_id and the window comes back empty.
             modifier = f"-{days} days"
             cur.execute("""
                 SELECT
@@ -122,10 +121,10 @@ def model_health():
                     COUNT(*) AS total,
                     ROUND(AVG(CASE WHEN pr.result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS win_rate
                 FROM pick_results pr
-                JOIN games g ON g.id = pr.game_id
+                LEFT JOIN games g ON g.id = pr.game_id
                 WHERE pr.tier != 'NONE'
                   AND pr.source IN ('live', 'live_underdog')
-                  AND date(g.game_time) >= date('now', ?)
+                  AND date(COALESCE(g.game_time, pr.settled_at)) >= date('now', ?)
                 GROUP BY pr.tier
                 ORDER BY CASE pr.tier WHEN 'A' THEN 1 WHEN 'B' THEN 2 WHEN 'C' THEN 3 ELSE 4 END
             """, (modifier,))
@@ -134,14 +133,14 @@ def model_health():
         rolling_7d  = _rolling(7)
         rolling_30d = _rolling(30)
 
-        # Elite (A-tier) last 20 picks alert — order by game date, not settled_at
+        # Elite (A-tier) last 20 picks alert — order by game date, fall back to settled_at
         cur.execute("""
             SELECT ROUND(AVG(CASE WHEN pr.result = 'HIT' THEN 1.0 ELSE 0.0 END) * 100, 1) AS rate
             FROM (
                 SELECT pr.result FROM pick_results pr
-                JOIN games g ON g.id = pr.game_id
+                LEFT JOIN games g ON g.id = pr.game_id
                 WHERE pr.tier = 'A' AND pr.source IN ('live', 'live_underdog')
-                ORDER BY g.game_time DESC LIMIT 20
+                ORDER BY COALESCE(g.game_time, pr.settled_at) DESC LIMIT 20
             )
         """)
         elite_row  = cur.fetchone()
