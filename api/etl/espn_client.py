@@ -188,7 +188,9 @@ def ingest_date(date_str: str, season: int, throttle: float = 0.3) -> int:
         mark_date_ingested(date_str, season)
         return 0
 
-    ingested = 0
+    ingested  = 0
+    all_final = True   # set False if any game is still in progress/scheduled
+    any_failed = False  # set True if any box score fetch throws
 
     with get_conn() as conn:
         for event in events:
@@ -224,6 +226,7 @@ def ingest_date(date_str: str, season: int, throttle: float = 0.3) -> int:
                     is_blowout = 1
 
             if status != "final":
+                all_final = False
                 continue
 
             # Skip if box score already loaded
@@ -239,6 +242,7 @@ def ingest_date(date_str: str, season: int, throttle: float = 0.3) -> int:
                 time.sleep(throttle)
             except Exception as e:
                 logger.warning(f"Box score fetch failed {game_espn_id}: {e}")
+                any_failed = True
                 continue
 
             for block in summary.get("boxscore", {}).get("players", []):
@@ -340,7 +344,15 @@ def ingest_date(date_str: str, season: int, throttle: float = 0.3) -> int:
 
             ingested += 1
 
-    mark_date_ingested(date_str, season)
+    # Only mark complete when every game is final and no box score fetch failed.
+    # If games are still in progress or ESPN errored, leave the date unmarked so
+    # the next ingest run retries it rather than skipping it permanently.
+    if all_final and not any_failed:
+        mark_date_ingested(date_str, season)
+    else:
+        logger.info(
+            f"Not marking {date_str} as ingested: all_final={all_final}, any_failed={any_failed}"
+        )
     return ingested
 
 

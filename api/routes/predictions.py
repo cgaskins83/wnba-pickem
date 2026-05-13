@@ -27,15 +27,19 @@ def list_predictions(
 
         # Dedup: keep only the latest prediction per (player, stat, game)
         dedup_conditions = ["confidence_tier != 'NONE'"]
+        inner_params = []
         if tier:
-            dedup_conditions.append(f"confidence_tier = '{tier.upper()}'")
+            dedup_conditions.append("confidence_tier = ?")
+            inner_params.append(tier.upper())
         if stat_type:
-            dedup_conditions.append(f"stat_type = '{stat_type.upper()}'")
+            dedup_conditions.append("stat_type = ?")
+            inner_params.append(stat_type.upper())
         if game_id:
-            dedup_conditions.append(f"game_id = {int(game_id)}")
+            dedup_conditions.append("game_id = ?")
+            inner_params.append(int(game_id))
         dedup_where = " AND ".join(dedup_conditions)
 
-        params = [limit]
+        params = inner_params + [limit]
 
         cur.execute(f"""
             SELECT pred.id, pred.player_id, pred.stat_type, pred.line_score,

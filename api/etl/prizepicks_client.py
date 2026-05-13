@@ -105,6 +105,15 @@ def parse_and_store_projections(data: dict) -> list:
     if not data:
         return []
 
+    # Wipe stale lines for upcoming games before inserting the fresh fetch.
+    # Without this, every fetch appends duplicates and slate runs process the
+    # same line multiple times (4 fetches/day = 4x the rows by end of day).
+    with get_conn() as conn:
+        conn.execute("""
+            DELETE FROM prizepicks_lines
+            WHERE game_time >= datetime('now', '-3 hours')
+        """)
+
     included = {f"{i['type']}:{i['id']}": i for i in data.get("included", [])}
 
     with get_conn() as conn:

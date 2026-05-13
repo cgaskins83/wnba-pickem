@@ -180,7 +180,7 @@ def initial_historical_load():
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 def start_scheduler() -> BackgroundScheduler:
-    scheduler = BackgroundScheduler(timezone="America/New_York")
+    scheduler = BackgroundScheduler(timezone="America/Los_Angeles")
 
     # Nightly maintenance
     scheduler.add_job(nightly_etl,       CronTrigger(hour=2,  minute=0),  id="nightly_etl",       replace_existing=True)
