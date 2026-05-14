@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS prizepicks_edges (
 );
 CREATE INDEX IF NOT EXISTS idx_pp_edges_tier   ON prizepicks_edges(tier, created_at);
 CREATE INDEX IF NOT EXISTS idx_pp_edges_player ON prizepicks_edges(player_id, stat_type);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pp_edges_dedup ON prizepicks_edges(player_id, game_id, stat_type);
 
 -- ── Pick Results ───────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS pick_results (
@@ -304,6 +305,7 @@ CREATE TABLE IF NOT EXISTS underdog_edges (
 );
 CREATE INDEX IF NOT EXISTS idx_ud_edges_tier   ON underdog_edges(tier, created_at);
 CREATE INDEX IF NOT EXISTS idx_ud_edges_player ON underdog_edges(player_id, stat_type);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ud_edges_dedup ON underdog_edges(player_id, game_id, stat_type);
 
 -- ── Suppressed Picks ──────────────────────────────────────────
 -- Picks filtered out by the three-layer prediction pipeline.

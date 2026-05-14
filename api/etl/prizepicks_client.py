@@ -248,7 +248,7 @@ def compute_edges(stored_lines: list):
 
         with get_conn() as conn:
             conn.execute("""
-                INSERT INTO prizepicks_edges
+                INSERT OR REPLACE INTO prizepicks_edges
                   (prizepicks_line_id, player_id, game_id, stat_type, line_score,
                    model_prob, implied_prob, edge_pct, tier, model_direction, game_time)
                 VALUES (?, ?, ?, ?, ?, ?, 0.5, ?, ?, ?, ?)
