@@ -83,6 +83,33 @@ def run_backtest_sync(req: BacktestRunRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/backtest/reconcile/{date_str}")
+def reconcile_date_endpoint(date_str: str):
+    """
+    Reconcile a specific date — YYYY-MM-DD format.
+    Deletes existing live pick_results for that date first, then re-settles.
+    Use when results were settled prematurely or game data was re-ingested.
+    """
+    from etl.results_reconciler import reconcile_date
+    from datetime import date as date_type
+    from db import get_conn
+    try:
+        target = date_type.fromisoformat(date_str)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="date_str must be YYYY-MM-DD")
+
+    with get_conn() as conn:
+        cur = conn.execute("""
+            DELETE FROM pick_results
+            WHERE source IN ('live', 'live_underdog')
+              AND date(settled_at) = ?
+        """, (date_str,))
+        deleted = cur.rowcount
+
+    settled = reconcile_date(target)
+    return {"date": date_str, "deleted": deleted, "settled": settled}
+
+
 @router.post("/backtest/reconcile")
 def reconcile_results(background_tasks: BackgroundTasks):
     """
