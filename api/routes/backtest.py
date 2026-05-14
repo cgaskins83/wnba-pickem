@@ -110,6 +110,45 @@ def reconcile_date_endpoint(date_str: str):
     return {"date": date_str, "deleted": deleted, "settled": settled}
 
 
+@router.post("/backtest/reconcile-all")
+def reconcile_all(background_tasks: BackgroundTasks):
+    """
+    Reconcile all dates that have final games but unsettled edges.
+    Use after the prizepicks_edges dedup migration wipes live pick_results.
+    Runs in the background — check logs for progress.
+    """
+    def _run():
+        from etl.results_reconciler import reconcile_date
+        from db import get_conn
+        from datetime import date
+        import logging
+        log = logging.getLogger(__name__)
+
+        with get_conn() as conn:
+            cur = conn.execute("""
+                SELECT DISTINCT date(g.game_time) AS game_date
+                FROM prizepicks_edges pe
+                JOIN games g ON g.id = pe.game_id
+                WHERE g.status = 'final'
+                  AND pe.id NOT IN (
+                      SELECT edge_id FROM pick_results WHERE edge_id IS NOT NULL
+                  )
+                ORDER BY game_date
+            """)
+            dates = [r[0] for r in cur.fetchall()]
+
+        log.info(f"reconcile-all: {len(dates)} dates to process")
+        total = 0
+        for d in dates:
+            n = reconcile_date(date.fromisoformat(d))
+            log.info(f"Reconciled {n} picks for {d}")
+            total += n
+        log.info(f"reconcile-all complete: {total} picks settled across {len(dates)} dates")
+
+    background_tasks.add_task(_run)
+    return {"status": "started", "note": "Reconciling all unsettled dates in background"}
+
+
 @router.post("/backtest/reconcile")
 def reconcile_results(background_tasks: BackgroundTasks):
     """

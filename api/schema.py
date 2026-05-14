@@ -423,6 +423,29 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
             )
         """)
 
+    # ── Data fix: deduplicate prizepicks_edges from pre-dedup-fix era ──
+    # Duplicate lines → duplicate edges. Keep only the latest edge per
+    # (player_id, game_id, stat_type) so reconciliation produces clean results.
+    # Also wipe all live pick_results so they get re-settled cleanly against
+    # the deduped edges on next reconcile-all call.
+    with get_conn() as conn:
+        deleted = conn.execute("""
+            DELETE FROM prizepicks_edges
+            WHERE id NOT IN (
+                SELECT MAX(id)
+                FROM prizepicks_edges
+                GROUP BY player_id, game_id, stat_type
+            )
+        """).rowcount
+        if deleted:
+            print(f"[schema] Deduped {deleted} prizepicks_edges rows")
+            # Wipe live pick_results so they get re-settled against clean edges
+            conn.execute("""
+                DELETE FROM pick_results
+                WHERE source IN ('live', 'live_underdog')
+            """)
+            print("[schema] Wiped live pick_results for re-reconciliation")
+
     print("[schema] Tables created / verified OK")
 
 
