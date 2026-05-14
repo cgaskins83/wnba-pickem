@@ -431,18 +431,26 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
     # Also wipe all live pick_results so they get re-settled cleanly against
     # the deduped edges on next reconcile-all call.
     with get_conn() as conn:
-        # Must wipe pick_results first — they FK-reference prizepicks_edges
-        conn.execute("DELETE FROM pick_results WHERE source IN ('live', 'live_underdog')")
-        deleted = conn.execute("""
-            DELETE FROM prizepicks_edges
+        dupes = conn.execute("""
+            SELECT COUNT(*) FROM prizepicks_edges
             WHERE id NOT IN (
                 SELECT MAX(id)
                 FROM prizepicks_edges
                 GROUP BY player_id, game_id, stat_type
             )
-        """).rowcount
-        if deleted:
-            print(f"[schema] Deduped {deleted} prizepicks_edges rows")
+        """).fetchone()[0]
+        if dupes:
+            # Must wipe pick_results first — they FK-reference prizepicks_edges
+            conn.execute("DELETE FROM pick_results WHERE source IN ('live', 'live_underdog')")
+            conn.execute("""
+                DELETE FROM prizepicks_edges
+                WHERE id NOT IN (
+                    SELECT MAX(id)
+                    FROM prizepicks_edges
+                    GROUP BY player_id, game_id, stat_type
+                )
+            """)
+            print(f"[schema] Deduped {dupes} prizepicks_edges rows — pick_results wiped for re-reconciliation")
             print("[schema] Wiped live pick_results for re-reconciliation")
 
     print("[schema] Tables created / verified OK")
