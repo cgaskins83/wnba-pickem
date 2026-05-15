@@ -195,7 +195,11 @@ def parse_and_store_projections(data: dict) -> list:
 def compute_edges(stored_lines: list):
     from ml.predictor import predict_single
 
+    failed_players: set[int] = set()
+
     for item in stored_lines:
+        if item["player_id"] in failed_players:
+            continue
         # Resolve game_id from game_time + player's team
         game_id = None
         with get_conn() as conn:
@@ -224,7 +228,14 @@ def compute_edges(stored_lines: list):
                 store        = odds_type not in ("goblin", "demon"),
             )
         except Exception as e:
-            logger.warning(f"Prediction failed for {item['player_id']} {item['stat_type']}: {e}")
+            if "Not enough game logs" in str(e):
+                failed_players.add(item["player_id"])
+                logger.info(
+                    f"Circuit-break: player {item['player_id']} has insufficient game logs"
+                    f" — skipping all remaining lines for this player"
+                )
+            else:
+                logger.warning(f"Prediction failed for {item['player_id']} {item['stat_type']}: {e}")
             continue
 
         model_prob = float(pred["model_prob"])
