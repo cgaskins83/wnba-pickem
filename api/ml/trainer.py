@@ -276,10 +276,36 @@ def train_model(stat_type: str) -> dict:
     return {
         "stat_type":              stat_type,
         "cv_mae":                 round(mean_mae, 4),
+        "champion_mae":           round(float(champion_mae), 4) if champion_mae is not None else None,
         "rows":                   len(df),
         "deployed":               deployed,
         "trained_with_proplines": used_proplines,
         "deploy_reason":          deploy_reason,
+    }
+
+
+def _suppression_rates_7d(conn) -> dict:
+    cur = conn.execute("""
+        SELECT stat_type,
+               SUM(CASE WHEN src = 'suppressed' THEN cnt ELSE 0 END) AS sup_cnt,
+               SUM(cnt) AS total_cnt
+        FROM (
+            SELECT stat_type, 'suppressed' AS src, COUNT(*) AS cnt
+            FROM suppressed_picks
+            WHERE created_at >= datetime('now', '-7 days')
+            GROUP BY stat_type
+            UNION ALL
+            SELECT stat_type, 'published' AS src, COUNT(*) AS cnt
+            FROM predictions
+            WHERE created_at >= datetime('now', '-7 days')
+            GROUP BY stat_type
+        )
+        GROUP BY stat_type
+    """)
+    return {
+        row["stat_type"]: round(row["sup_cnt"] / row["total_cnt"], 4)
+        for row in cur.fetchall()
+        if row["total_cnt"]
     }
 
 
@@ -293,6 +319,19 @@ def train_all() -> dict:
             logger.error(f"Training failed for {stat}: {e}")
             results[stat] = {"status": "error", "error": str(e)}
         gc.collect()  # free model memory before next stat
+
+    with get_conn() as conn:
+        suppression_rates = _suppression_rates_7d(conn)
+
+    summary = {
+        stat: {**result, "suppression_rate_7d": suppression_rates.get(stat)}
+        for stat, result in results.items()
+    }
+    logger.info("TRAINING_SUMMARY %s", json.dumps({
+        "run_at": datetime.utcnow().isoformat(),
+        "stats":  summary,
+    }))
+
     return results
 
 
