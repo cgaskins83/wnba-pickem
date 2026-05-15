@@ -275,16 +275,18 @@ def train_model(stat_type: str) -> dict:
         with open(meta_path, "w") as f:
             json.dump(meta, f)
 
-        if conformal_threshold is not None:
-            cal_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_calibrator.json")
-            with open(cal_path, "w") as f:
-                json.dump({
-                    "stat_type": stat_type,
-                    "threshold": round(conformal_threshold, 4),
-                    "n_cal":     n_cal,
-                    "alpha":     0.30,
-                    "fitted_at": datetime.utcnow().isoformat(),
-                }, f)
+    # Calibrator saved unconditionally — safe because regime mismatch always deploys,
+    # so the calibrator always matches the deployed bundle's training regime.
+    if conformal_threshold is not None:
+        cal_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_calibrator.json")
+        with open(cal_path, "w") as f:
+            json.dump({
+                "stat_type": stat_type,
+                "threshold": round(conformal_threshold, 4),
+                "n_cal":     n_cal,
+                "alpha":     0.30,
+                "fitted_at": datetime.utcnow().isoformat(),
+            }, f)
 
     now = datetime.utcnow().isoformat()
     with get_conn() as conn:
