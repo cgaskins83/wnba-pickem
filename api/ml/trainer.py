@@ -332,6 +332,21 @@ def train_all() -> dict:
         "stats":  summary,
     }))
 
+    # ── Canary: same-regime deployment with MAE regression ───────
+    # Should never fire after the step-2 gate fix. Any hit means the
+    # deployment gate has a bug and the wrong model is now in production.
+    for stat, result in results.items():
+        if (
+            result.get("deployed")
+            and result.get("champion_mae") is not None
+            and result.get("cv_mae", 0) > result.get("champion_mae", float("inf"))
+            and "regime mismatch" not in result.get("deploy_reason", "")
+        ):
+            logger.error(
+                "CANARY deployed=true but MAE regressed: stat=%s cv_mae=%s champion_mae=%s deploy_reason=%s",
+                stat, result.get("cv_mae"), result.get("champion_mae"), result.get("deploy_reason"),
+            )
+
     return results
 
 
