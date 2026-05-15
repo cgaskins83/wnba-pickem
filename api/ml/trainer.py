@@ -95,9 +95,10 @@ def _l5_proxy_line(conn, player_id: int, game_id: int, col: str) -> float | None
     return float(val) if val is not None else None
 
 
-def build_training_data(stat_type: str) -> pd.DataFrame:
+def build_training_data(stat_type: str) -> tuple[pd.DataFrame, bool]:
     col = STAT_COL_MAP[stat_type]
     rows = []
+    proplines_count = 0
 
     with get_conn() as conn:
         cur = conn.cursor()
@@ -138,7 +139,8 @@ def build_training_data(stat_type: str) -> pd.DataFrame:
             rows.append(feat)
 
         # ── Fallback: build from game logs when prop_lines empty ──
-        if len(rows) < 30:
+        proplines_count = len(rows)
+        if proplines_count < 30:
             logger.info(f"{stat_type}: only {len(rows)} prop-line rows — building from game logs")
             cur.execute("""
                 SELECT DISTINCT pl.player_id, pl.game_id, g.game_time
@@ -177,14 +179,15 @@ def build_training_data(stat_type: str) -> pd.DataFrame:
                 rows.append(feat)
 
     if not rows:
-        return pd.DataFrame()
+        return pd.DataFrame(), False
 
-    return pd.DataFrame(rows).sort_values("date").reset_index(drop=True)
+    used_proplines = proplines_count >= 30
+    return pd.DataFrame(rows).sort_values("date").reset_index(drop=True), used_proplines
 
 
 def train_model(stat_type: str) -> dict:
     logger.info(f"Training bundle for {stat_type}...")
-    df = build_training_data(stat_type)
+    df, used_proplines = build_training_data(stat_type)
 
     if len(df) < 30:
         logger.warning(f"Not enough training data for {stat_type}: {len(df)} rows")
@@ -208,49 +211,76 @@ def train_model(stat_type: str) -> dict:
     mean_mae = float(np.mean(mae_scores)) if mae_scores else 999.0
     logger.info(f"{stat_type} CV MAE: {mean_mae:.4f}")
 
-    existing_meta = get_model_meta(stat_type)
-    champion_mae  = existing_meta.get("cv_mae") if existing_meta else None
-    if champion_mae is not None:
-        logger.info(
-            f"{stat_type}: previous MAE {champion_mae:.4f} → new MAE {mean_mae:.4f}"
-            f" ({'improved' if mean_mae < float(champion_mae) else 'regressed'}) — retraining"
-        )
+    existing_meta           = get_model_meta(stat_type)
+    champion_mae            = existing_meta.get("cv_mae") if existing_meta else None
+    champion_with_proplines = existing_meta.get("trained_with_proplines", False) if existing_meta else False
 
-    # ── Train final bundle on full dataset ───────────────────────
-    final_bundle = _make_bundle(X, y)
+    # ── Champion/challenger deployment decision ───────────────────
+    regime_match = used_proplines == champion_with_proplines
+    if champion_mae is None:
+        deployed = True
+        deploy_reason = "no prior champion — deploying as initial baseline"
+    elif not regime_match:
+        deployed = True
+        champion_regime   = "prop-lines" if champion_with_proplines else "game-logs"
+        challenger_regime = "prop-lines" if used_proplines else "game-logs"
+        deploy_reason = (
+            f"regime mismatch (champion={champion_regime}, challenger={challenger_regime})"
+            " — deploying as new baseline"
+        )
+    elif mean_mae < float(champion_mae):
+        deployed = True
+        deploy_reason = f"MAE improved {float(champion_mae):.4f} → {mean_mae:.4f} — deploying"
+    else:
+        deployed = False
+        deploy_reason = f"MAE regressed {float(champion_mae):.4f} → {mean_mae:.4f} — keeping champion"
+
+    logger.info(f"{stat_type}: {deploy_reason}")
 
     bundle_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_bundle.joblib")
     meta_path   = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_meta.json")
 
-    joblib.dump(final_bundle, bundle_path)
+    if deployed:
+        # ── Train final bundle on full dataset ───────────────────
+        final_bundle = _make_bundle(X, y)
+        joblib.dump(final_bundle, bundle_path)
 
-    meta = {
-        "stat_type":     stat_type,
-        "trained_at":    datetime.utcnow().isoformat(),
-        "cv_mae":        round(mean_mae, 4),
-        "rows":          len(df),
-        "phi":           round(final_bundle["phi"], 4),
-        "version":       datetime.utcnow().strftime("%Y%m%d_%H%M"),
-        "feature_columns": FEATURE_COLUMNS,
-        "status":        "champion",
-    }
-    with open(meta_path, "w") as f:
-        json.dump(meta, f)
+        meta = {
+            "stat_type":              stat_type,
+            "trained_at":             datetime.utcnow().isoformat(),
+            "cv_mae":                 round(mean_mae, 4),
+            "rows":                   len(df),
+            "phi":                    round(final_bundle["phi"], 4),
+            "version":                datetime.utcnow().strftime("%Y%m%d_%H%M"),
+            "feature_columns":        FEATURE_COLUMNS,
+            "status":                 "champion",
+            "trained_with_proplines": used_proplines,
+        }
+        with open(meta_path, "w") as f:
+            json.dump(meta, f)
 
     now = datetime.utcnow().isoformat()
     with get_conn() as conn:
-        conn.execute("""
-            INSERT INTO system_status (key, value, updated_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-        """, (f"model_{stat_type}_mae", str(round(mean_mae, 4)), now))
+        if deployed:
+            conn.execute("""
+                INSERT INTO system_status (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+            """, (f"model_{stat_type}_mae", str(round(mean_mae, 4)), now))
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)
             VALUES ('last_model_retrain', ?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         """, (now, now))
 
-    return meta
+    return {
+        "stat_type":              stat_type,
+        "cv_mae":                 round(mean_mae, 4),
+        "rows":                   len(df),
+        "deployed":               deployed,
+        "trained_with_proplines": used_proplines,
+        "deploy_reason":          deploy_reason,
+    }
 
 
 def train_all() -> dict:
