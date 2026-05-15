@@ -196,20 +196,36 @@ def train_model(stat_type: str) -> dict:
     X = df[FEATURE_COLUMNS].fillna(0)
     y = df["target"]
 
-    # ── Walk-forward CV — evaluate q50 MAE ───────────────────────
+    # ── Walk-forward CV — evaluate q50 MAE + collect conformal scores ──
     tscv = TimeSeriesSplit(n_splits=5)
     mae_scores = []
+    cal_scores = []
     for train_idx, test_idx in tscv.split(X):
         X_tr, X_te = X.iloc[train_idx], X.iloc[test_idx]
         y_tr, y_te = y.iloc[train_idx], y.iloc[test_idx]
         if len(y_te) < 5:
             continue
         cv_bundle = _make_bundle(X_tr, y_tr)
-        preds = cv_bundle["q50"].predict(X_te)
-        mae_scores.append(mean_absolute_error(y_te, preds))
+        preds_q50 = cv_bundle["q50"].predict(X_te)
+        preds_q15 = cv_bundle["q15"].predict(X_te)
+        preds_q85 = cv_bundle["q85"].predict(X_te)
+        mae_scores.append(mean_absolute_error(y_te, preds_q50))
+        y_arr = np.array(y_te)
+        cal_scores.extend(np.maximum(preds_q15 - y_arr, y_arr - preds_q85).tolist())
 
     mean_mae = float(np.mean(mae_scores)) if mae_scores else 999.0
     logger.info(f"{stat_type} CV MAE: {mean_mae:.4f}")
+
+    # Conformal threshold η: smallest expansion of [q15, q85] achieving ≥70%
+    # empirical coverage on CV holdouts. Clipped to ≥0 — never deflates the interval.
+    if cal_scores:
+        n_cal   = len(cal_scores)
+        q_level = min(np.ceil((n_cal + 1) * 0.70) / n_cal, 1.0)
+        conformal_threshold = max(float(np.quantile(cal_scores, q_level)), 0.0)
+        logger.info(f"{stat_type} conformal η={conformal_threshold:.4f} (n_cal={n_cal})")
+    else:
+        conformal_threshold = None
+        n_cal = 0
 
     existing_meta           = get_model_meta(stat_type)
     champion_mae            = existing_meta.get("cv_mae") if existing_meta else None
@@ -258,6 +274,17 @@ def train_model(stat_type: str) -> dict:
         }
         with open(meta_path, "w") as f:
             json.dump(meta, f)
+
+        if conformal_threshold is not None:
+            cal_path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_calibrator.json")
+            with open(cal_path, "w") as f:
+                json.dump({
+                    "stat_type": stat_type,
+                    "threshold": round(conformal_threshold, 4),
+                    "n_cal":     n_cal,
+                    "alpha":     0.30,
+                    "fitted_at": datetime.utcnow().isoformat(),
+                }, f)
 
     now = datetime.utcnow().isoformat()
     with get_conn() as conn:
@@ -372,5 +399,13 @@ def get_model_meta(stat_type: str) -> dict:
     path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_meta.json")
     if not os.path.exists(path):
         return {}
+    with open(path) as f:
+        return json.load(f)
+
+
+def load_calibrator(stat_type: str) -> dict | None:
+    path = os.path.join(ARTIFACTS_DIR, f"model_{stat_type}_calibrator.json")
+    if not os.path.exists(path):
+        return None
     with open(path) as f:
         return json.load(f)

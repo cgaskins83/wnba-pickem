@@ -12,7 +12,7 @@ from datetime import datetime
 
 from db import get_conn
 from ml.features import build_feature_row, FEATURE_COLUMNS, STAT_COL_MAP
-from ml.trainer import load_model, get_model_meta
+from ml.trainer import load_model, get_model_meta, load_calibrator
 from ml.prob_utils import p_over, p_under
 
 logger = logging.getLogger(__name__)
@@ -136,7 +136,8 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     if model is None:
         raise ValueError(f"No trained model for {stat_type}. Run /train-sync first.")
 
-    meta = get_model_meta(stat_type)
+    meta       = get_model_meta(stat_type)
+    calibrator = load_calibrator(stat_type)
 
     try:
         feat = build_feature_row(player_id, game_id, stat_type, line)
@@ -167,7 +168,13 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
             mu_blended     = mu_raw
             median_blended = median_raw
 
-        sigma          = math.sqrt(max(phi * mu_blended, 0.01))
+        if calibrator is not None:
+            eta     = float(calibrator["threshold"])
+            q15_cal = max(floor_pred - eta, 0.0)
+            q85_cal = ceiling_pred + eta
+            sigma   = max((q85_cal - q15_cal) / (2 * 1.0364), 0.01)
+        else:
+            sigma = math.sqrt(max(phi * mu_blended, 0.01))
         prob_over_val  = p_over(mu_blended, line, sigma)
         prob_under_val = p_under(mu_blended, line, sigma)
         mu             = mu_blended
