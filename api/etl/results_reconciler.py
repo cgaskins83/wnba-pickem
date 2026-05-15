@@ -75,6 +75,19 @@ def _settle_edges(conn, edges, source: str) -> int:
     return settled
 
 
+def _sync_prop_lines(conn, target_date: date) -> None:
+    conn.execute("""
+        INSERT OR IGNORE INTO prop_lines (player_id, game_id, source, stat_type, line_score)
+        SELECT DISTINCT pl.player_id, g.id, 'prizepicks', pl.stat_type, pl.line_score
+        FROM prizepicks_lines pl
+        JOIN player_logs plog ON plog.player_id = pl.player_id
+        JOIN games g ON g.id = plog.game_id
+          AND date(g.game_time) = date(pl.game_time)
+          AND g.status = 'final'
+          AND date(g.game_time) = ?
+    """, (target_date.isoformat(),))
+
+
 def reconcile_date(target_date: date = None) -> int:
     if target_date is None:
         target_date = date.today() - timedelta(days=1)
@@ -112,6 +125,8 @@ def reconcile_date(target_date: date = None) -> int:
 
         settled  = _settle_edges(conn, pp_edges, 'live')
         settled += _settle_edges(conn, ud_edges, 'live_underdog')
+
+        _sync_prop_lines(conn, target_date)
 
         conn.execute("""
             INSERT INTO system_status (key, value, updated_at)

@@ -81,9 +81,19 @@ def get_edges(
 
 @router.post("/prizepicks/fetch")
 def fetch_prizepicks(background_tasks: BackgroundTasks):
-    from etl.prizepicks_client import run_prizepicks_fetch
-    background_tasks.add_task(run_prizepicks_fetch)
-    return {"status": "started"}
+    from etl.prizepicks_client import fetch_projections, parse_and_store_projections, compute_edges
+    import logging
+    log = logging.getLogger(__name__)
+
+    log.info("Running PrizePicks fetch...")
+    data = fetch_projections()
+    if not data:
+        return {"status": "complete", "lines_stored": 0}
+
+    stored = parse_and_store_projections(data)
+    log.info(f"PrizePicks lines committed — firing edge computation in background")
+    background_tasks.add_task(compute_edges, stored)
+    return {"status": "complete", "lines_stored": len(stored)}
 
 
 @router.post("/prizepicks/fetch-sync")

@@ -403,6 +403,8 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         "ALTER TABLE pick_results      ADD COLUMN source       TEXT DEFAULT 'live'",
         "ALTER TABLE prizepicks_lines  ADD COLUMN odds_type           TEXT DEFAULT 'standard'",
         "ALTER TABLE predictions       ADD COLUMN feature_completeness TEXT DEFAULT 'full'",
+        # Dedup guard for INSERT OR IGNORE in the prop_lines dual-write path
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_prop_lines_player_game_stat_source ON prop_lines(player_id, game_id, stat_type, source)",
     ]
     with get_conn() as conn:
         for stmt in _migrations:
@@ -452,6 +454,22 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
             """)
             print(f"[schema] Deduped {dupes} prizepicks_edges rows — pick_results wiped for re-reconciliation")
             print("[schema] Wiped live pick_results for re-reconciliation")
+
+    # ── Backfill prop_lines from historical prizepicks_lines ─────
+    # Runs on every deploy; INSERT OR IGNORE + UNIQUE index make it idempotent.
+    # On first deploy after this ships: ~924 rows inserted.
+    # On subsequent deploys: 0 rows (all already present).
+    with get_conn() as conn:
+        cur = conn.execute("""
+            INSERT OR IGNORE INTO prop_lines (player_id, game_id, source, stat_type, line_score)
+            SELECT DISTINCT pl.player_id, g.id, 'prizepicks', pl.stat_type, pl.line_score
+            FROM prizepicks_lines pl
+            JOIN player_logs plog ON plog.player_id = pl.player_id
+            JOIN games g ON g.id = plog.game_id
+              AND date(g.game_time) = date(pl.game_time)
+              AND g.status = 'final'
+        """)
+        print(f"[schema] prop_lines backfill: {cur.rowcount} rows inserted")
 
     print("[schema] Tables created / verified OK")
 
