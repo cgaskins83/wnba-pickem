@@ -50,7 +50,7 @@ def cap_probability(p_over: float, floor: float = 0.05, ceiling: float = 0.95) -
     return max(floor, min(ceiling, p_over))
 
 
-def _get_shrinkage(player_id: int, game_id: int, stat_type: str, k: int = 5) -> tuple:
+def _get_shrinkage(player_id: int, game_id: int, stat_type: str, k: int = 2) -> tuple:
     """
     Bayesian shrinkage: weight = n / (n + k).
     Returns (weight, n_season_games, prior_avg).
