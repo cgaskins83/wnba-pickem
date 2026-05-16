@@ -106,9 +106,13 @@ def parse_and_store_projections(data: dict) -> list:
         return []
 
     # Wipe stale lines for upcoming games before inserting the fresh fetch.
-    # Without this, every fetch appends duplicates and slate runs process the
-    # same line multiple times (4 fetches/day = 4x the rows by end of day).
+    # Delete edges before lines — prizepicks_edges.prizepicks_line_id FK blocks
+    # the lines delete when foreign_keys=ON (enforced by get_conn).
     with get_conn() as conn:
+        conn.execute("""
+            DELETE FROM prizepicks_edges
+            WHERE game_time >= datetime('now', '-3 hours')
+        """)
         conn.execute("""
             DELETE FROM prizepicks_lines
             WHERE game_time >= datetime('now', '-3 hours')
