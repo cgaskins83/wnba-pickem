@@ -403,6 +403,8 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         "ALTER TABLE pick_results      ADD COLUMN source       TEXT DEFAULT 'live'",
         "ALTER TABLE prizepicks_lines  ADD COLUMN odds_type           TEXT DEFAULT 'standard'",
         "ALTER TABLE predictions       ADD COLUMN feature_completeness TEXT DEFAULT 'full'",
+        "ALTER TABLE predictions       ADD COLUMN shrink_weight    REAL",
+        "ALTER TABLE predictions       ADD COLUMN n_season_games   INTEGER",
         # Dedup guard for INSERT OR IGNORE in the prop_lines dual-write path
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_prop_lines_player_game_stat_source ON prop_lines(player_id, game_id, stat_type, source)",
     ]

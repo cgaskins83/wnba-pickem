@@ -288,8 +288,8 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                    kelly_full, kelly_half, kelly_quarter, ev_per_unit,
                    model_version, feature_json,
                    floor_pred, median_pred, ceiling_pred, mu, sigma,
-                   feature_completeness)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   feature_completeness, shrink_weight, n_season_games)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (
                 player_id, game_id, prop_line_id, stat_type, line,
                 result["model_prob"], edge_pct, tier, direction,
@@ -298,6 +298,7 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
                 result["floor_pred"], result["median_pred"],
                 result["ceiling_pred"], result["mu"], result["sigma"],
                 result["feature_completeness"],
+                result["shrink_weight"], result["n_season_games"],
             ))
             result["id"] = cur.lastrowid
 
