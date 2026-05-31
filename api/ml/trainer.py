@@ -42,14 +42,40 @@ _LGBM_BASE = dict(
     verbose=-1,
 )
 
+# Overrides for small datasets (<500 rows): reduce tree complexity to prevent
+# overfit on tiny CV folds (fold size ~33–80 rows with 5-split walk-forward).
+_LGBM_SMALL_N = dict(
+    n_estimators=150,
+    learning_rate=0.05,
+    max_depth=4,
+    num_leaves=15,
+    min_child_samples=10,
+    subsample=0.8,
+    colsample_bytree=0.8,
+    reg_lambda=1.0,
+    random_state=42,
+    n_jobs=1,
+    verbose=-1,
+)
 
-def _make_bundle(X: pd.DataFrame, y: pd.Series) -> dict:
-    """Train q15/q50/q85/tweedie models and estimate phi."""
-    q15 = lgb.LGBMRegressor(objective="quantile", alpha=0.15, **_LGBM_BASE)
-    q50 = lgb.LGBMRegressor(objective="quantile", alpha=0.50, **_LGBM_BASE)
-    q85 = lgb.LGBMRegressor(objective="quantile", alpha=0.85, **_LGBM_BASE)
+# Minimum prop-line rows before falling back to the game-logs regime.
+# Set above the 2026-season-only row counts (95–412) so all stats use the
+# 17k-row game-logs regime until enough live lines have accumulated.
+_PROPLINES_FALLBACK_THRESHOLD = 500
+
+
+def _make_bundle(X: pd.DataFrame, y: pd.Series, params: dict | None = None) -> dict:
+    """Train q15/q50/q85/tweedie models and estimate phi.
+
+    Pass params=_LGBM_SMALL_N for datasets with fewer than 500 rows to reduce
+    tree complexity and prevent overfit on tiny walk-forward CV folds.
+    """
+    p = params if params is not None else _LGBM_BASE
+    q15 = lgb.LGBMRegressor(objective="quantile", alpha=0.15, **p)
+    q50 = lgb.LGBMRegressor(objective="quantile", alpha=0.50, **p)
+    q85 = lgb.LGBMRegressor(objective="quantile", alpha=0.85, **p)
     tweedie = lgb.LGBMRegressor(
-        objective="tweedie", tweedie_variance_power=1.5, **_LGBM_BASE
+        objective="tweedie", tweedie_variance_power=1.5, **p
     )
 
     q15.fit(X, y)
@@ -138,9 +164,12 @@ def build_training_data(stat_type: str) -> tuple[pd.DataFrame, bool]:
             feat["date"]   = line_date
             rows.append(feat)
 
-        # ── Fallback: build from game logs when prop_lines empty ──
+        # ── Fallback: build from game logs when prop_lines insufficient ──
+        # Threshold is 500: all 2026-only stats (95–412 rows) fall back to the
+        # 17k-row game-logs regime, which gives walk-forward CV folds large
+        # enough to produce reliable MAE estimates and beat prior champions.
         proplines_count = len(rows)
-        if proplines_count < 30:
+        if proplines_count < _PROPLINES_FALLBACK_THRESHOLD:
             logger.info(f"{stat_type}: only {len(rows)} prop-line rows — building from game logs")
             cur.execute("""
                 SELECT DISTINCT pl.player_id, pl.game_id, g.game_time
@@ -181,7 +210,7 @@ def build_training_data(stat_type: str) -> tuple[pd.DataFrame, bool]:
     if not rows:
         return pd.DataFrame(), False
 
-    used_proplines = proplines_count >= 30
+    used_proplines = proplines_count >= _PROPLINES_FALLBACK_THRESHOLD
     return pd.DataFrame(rows).sort_values("date").reset_index(drop=True), used_proplines
 
 
@@ -196,6 +225,12 @@ def train_model(stat_type: str) -> dict:
     X = df[FEATURE_COLUMNS].fillna(0)
     y = df["target"]
 
+    # Select LightGBM hyperparameters based on dataset size.
+    # Small datasets produce fold sizes of ~33–80 rows with 5-split walk-forward
+    # CV; _LGBM_SMALL_N reduces tree complexity to prevent overfit on those folds.
+    lgbm_params = _LGBM_SMALL_N if len(df) < 500 else _LGBM_BASE
+    logger.info(f"{stat_type}: {len(df)} rows → using {'small-N' if len(df) < 500 else 'standard'} LightGBM params")
+
     # ── Walk-forward CV — evaluate q50 MAE + collect conformal scores ──
     tscv = TimeSeriesSplit(n_splits=5)
     mae_scores = []
@@ -205,7 +240,7 @@ def train_model(stat_type: str) -> dict:
         y_tr, y_te = y.iloc[train_idx], y.iloc[test_idx]
         if len(y_te) < 5:
             continue
-        cv_bundle = _make_bundle(X_tr, y_tr)
+        cv_bundle = _make_bundle(X_tr, y_tr, params=lgbm_params)
         preds_q50 = cv_bundle["q50"].predict(X_te)
         preds_q15 = cv_bundle["q15"].predict(X_te)
         preds_q85 = cv_bundle["q85"].predict(X_te)
@@ -258,7 +293,7 @@ def train_model(stat_type: str) -> dict:
 
     if deployed:
         # ── Train final bundle on full dataset ───────────────────
-        final_bundle = _make_bundle(X, y)
+        final_bundle = _make_bundle(X, y, params=lgbm_params)
         joblib.dump(final_bundle, bundle_path)
 
         meta = {
