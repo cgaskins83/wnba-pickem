@@ -47,6 +47,11 @@ def underdog_fetch(label: str = ""):
         run_underdog_fetch()
     except Exception as e:
         logger.warning(f"Underdog fetch error: {e}")
+    try:
+        from ml.predictor import _apply_agreement_filter
+        _apply_agreement_filter()
+    except Exception as e:
+        logger.warning(f"Agreement filter failed: {e}")
 
 
 def nightly_reconcile():
@@ -67,8 +72,14 @@ def weekly_roster_sync():
 
 def weekly_retrain():
     logger.info("Weekly model retrain")
+    from etl.espn_client import ingest_last_n_days
+    from etl.rolling_stats import refresh_all_rolling
+    from etl.defense_ratings import refresh_defense_ratings
     from ml.trainer import train_all
     from ml.predictor import run_slate_predictions
+    ingest_last_n_days(n=7)
+    refresh_all_rolling()
+    refresh_defense_ratings()
     train_all()
     run_slate_predictions()
 

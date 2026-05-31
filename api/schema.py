@@ -407,6 +407,8 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         "ALTER TABLE predictions       ADD COLUMN n_season_games   INTEGER",
         # Dedup guard for INSERT OR IGNORE in the prop_lines dual-write path
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_prop_lines_player_game_stat_source ON prop_lines(player_id, game_id, stat_type, source)",
+        "ALTER TABLE prizepicks_edges ADD COLUMN agreement_status TEXT DEFAULT 'unconfirmed'",
+        "ALTER TABLE underdog_edges   ADD COLUMN agreement_status TEXT DEFAULT 'unconfirmed'",
     ]
     with get_conn() as conn:
         for stmt in _migrations:

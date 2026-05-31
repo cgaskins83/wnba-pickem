@@ -24,9 +24,9 @@ UNDER_ODDS = -115
 # Set at ~25% of each stat's MAE — at this distance the signal is indistinguishable
 # from model noise. Keyed by stat_type.
 MIN_GAP = {
-    "PTS": 1.0, "REB": 0.5,  "AST": 0.3,
-    "STL": 0.2, "BLK": 0.15, "3PM": 0.2,
-    "PRA": 1.5, "PR":  1.5,  "PA":  1.25,
+    "PTS": 2.0, "REB": 0.75, "AST": 0.5,
+    "STL": 0.35,"BLK": 0.35, "3PM": 0.35,
+    "PRA": 2.5, "PR":  2.0,  "PA":  1.75,
 }
 
 
@@ -211,7 +211,7 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     # land on opposite sides of the line. Tweedie and quantile model disagree
     # after blending — genuinely uncertain territory.
     elif median_blended is not None:
-        median_dir = "OVER" if median_blended >= line else "UNDER"
+        median_dir = "OVER" if median_blended > line else "UNDER"
         if median_dir != direction:
             suppression_reason = "direction_disagreement"
 
@@ -237,7 +237,7 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     # ── Tier assignment ───────────────────────────────────────────
     if suppression_reason:
         tier = "NONE"
-    elif edge_pct >= 9:
+    elif edge_pct >= 12:
         tier = "A"
     elif edge_pct >= 5:
         tier = "B"
@@ -356,6 +356,49 @@ def run_slate_predictions() -> list:
         logger.warning(f"Edge recompute after slate failed: {e}")
 
     return results
+
+
+def _apply_agreement_filter(line_tolerance: float = 0.5):
+    """
+    Mark prizepicks_edges 'confirmed' when Underdog agrees on direction for the same
+    player+stat within line_tolerance. Edges where Underdog has no line at all remain
+    'unconfirmed' but are NOT suppressed — UD simply may not carry every prop.
+    Called after each Underdog fetch cycle completes.
+    """
+    with get_conn() as conn:
+        conn.execute("""
+            UPDATE prizepicks_edges SET agreement_status = 'unconfirmed'
+            WHERE game_time > datetime('now', '-3 hours')
+              AND game_time < date('now', '+2 days') || 'T07:00:00'
+        """)
+        conn.execute("""
+            UPDATE prizepicks_edges SET agreement_status = 'confirmed'
+            WHERE game_time > datetime('now', '-3 hours')
+              AND game_time < date('now', '+2 days') || 'T07:00:00'
+              AND id IN (
+                  SELECT pe.id FROM prizepicks_edges pe
+                  JOIN underdog_edges ue
+                    ON ue.player_id       = pe.player_id
+                   AND ue.stat_type       = pe.stat_type
+                   AND ABS(ue.line_score - pe.line_score) <= ?
+                   AND ue.model_direction = pe.model_direction
+                   AND ue.game_time > datetime('now', '-3 hours')
+                   AND ue.game_time < date('now', '+2 days') || 'T07:00:00'
+              )
+        """, (line_tolerance,))
+        cur = conn.execute("""
+            SELECT
+                SUM(CASE WHEN agreement_status = 'confirmed'   THEN 1 ELSE 0 END) AS confirmed,
+                SUM(CASE WHEN agreement_status = 'unconfirmed' THEN 1 ELSE 0 END) AS unconfirmed
+            FROM prizepicks_edges
+            WHERE game_time > datetime('now', '-3 hours')
+              AND game_time < date('now', '+2 days') || 'T07:00:00'
+        """)
+        counts = cur.fetchone()
+    logger.info(
+        f"Agreement filter: {counts['confirmed']} confirmed, "
+        f"{counts['unconfirmed']} unconfirmed edges"
+    )
 
 
 def _refresh_pp_edges():

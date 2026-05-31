@@ -36,6 +36,13 @@ async def lifespan(app: FastAPI):
     from etl.scheduler import start_scheduler
     sched = start_scheduler()
 
+    # Warm up agreement filter so board isn't blank on deploy
+    try:
+        from ml.predictor import _apply_agreement_filter
+        _apply_agreement_filter()
+    except Exception as e:
+        logger.warning(f"Startup agreement filter failed (non-fatal): {e}")
+
     yield
 
     sched.shutdown(wait=False)
