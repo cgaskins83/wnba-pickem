@@ -80,21 +80,6 @@ def list_predictions(
                   AND ABS(pl.line_score - pred.line_score) < 0.01
                   AND pl.odds_type IN ('goblin', 'demon')
             )
-            AND (
-                NOT EXISTS (
-                    SELECT 1 FROM underdog_edges ue2
-                    WHERE ue2.player_id = pred.player_id
-                      AND ue2.stat_type  = pred.stat_type
-                      AND ue2.game_time  > datetime('now', '-3 hours')
-                )
-                OR EXISTS (
-                    SELECT 1 FROM prizepicks_edges pe2
-                    WHERE pe2.player_id        = pred.player_id
-                      AND pe2.stat_type        = pred.stat_type
-                      AND pe2.agreement_status = 'confirmed'
-                      AND pe2.game_time        > datetime('now', '-3 hours')
-                )
-            )
             ORDER BY pred.edge_pct DESC
             LIMIT ?
         """, params)
