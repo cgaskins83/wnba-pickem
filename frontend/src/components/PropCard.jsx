@@ -1,20 +1,22 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, TrendingUp, TrendingDown } from 'lucide-react'
+import { TrendingUp, TrendingDown, PlayCircle } from 'lucide-react'
 import clsx from 'clsx'
-import { fmtStat, fmtEdge, fmtProb, fmtTime, tierColor, edgeColor, STAT_LABELS, TIER_DISPLAY } from '../utils/format'
+import { fmtStat, fmtEdge, fmtProb, fmtTime, tierColor, edgeColor, STAT_LABELS } from '../utils/format'
 import PlayerDrawer from './PlayerDrawer'
+import InfoTooltip from './InfoTooltip'
+import BetLogModal from './BetLogModal'
 
 export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
   const [showDrawer, setShowDrawer] = useState(false)
+  const [showBetModal, setShowBetModal] = useState(false)
 
   const isOver = pred.model_direction === 'OVER'
   const edgePct = parseFloat(pred.edge_pct || 0)
   const prob = parseFloat(pred.model_prob || 0)
-  const stake = bankroll * parseFloat(
-    kellyFrac === 1 ? pred.kelly_full
-      : kellyFrac === 0.5 ? pred.kelly_half
-      : pred.kelly_quarter || 0
-  )
+  const kellyKey = kellyFrac === 1 ? pred.kelly_full
+    : kellyFrac === 0.5 ? pred.kelly_half
+    : pred.kelly_quarter
+  const stake = bankroll * parseFloat(kellyKey || 0)
 
   const tierClass = tierColor(pred.confidence_tier)
 
@@ -22,9 +24,11 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
     <>
       <div
         className={clsx(
-          'card hover:border-brand-600/50 cursor-pointer transition-all',
-          pred.confidence_tier === 'A' && 'border-amber-500/30',
-          pred.confidence_tier === 'B' && 'border-emerald-500/30',
+          'card cursor-pointer transition-all',
+          pred.confidence_tier === 'A' && 'border-amber-400/50 shadow-[0_0_16px_rgba(251,191,36,0.18)] hover:shadow-[0_0_24px_rgba(251,191,36,0.32)] hover:border-amber-400/70',
+          pred.confidence_tier === 'B' && 'border-cyan-500/35 hover:border-cyan-400/55',
+          pred.confidence_tier === 'C' && 'border-violet-500/30 hover:border-violet-400/50',
+          !pred.confidence_tier && 'hover:border-brand-500/40',
         )}
         onClick={() => setShowDrawer(true)}
       >
@@ -43,7 +47,7 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
               <span className="font-mono font-bold text-lg text-white">{fmtStat(pred.line_score)}</span>
               <span className={clsx(
                 'flex items-center gap-0.5 text-sm font-semibold',
-                isOver ? 'text-emerald-400' : 'text-red-400'
+                isOver ? 'text-lime-400' : 'text-orange-400'
               )}>
                 {isOver ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
                 {pred.model_direction}
@@ -54,27 +58,51 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
             </div>
           </div>
 
-          {/* Right: metrics */}
+          {/* Right: tier badge + metrics */}
           <div className="flex flex-col items-end gap-1.5 shrink-0">
             <span className={clsx('text-xs font-semibold px-2 py-0.5 rounded-full border', tierClass)}>
-              {pred.confidence_tier === 'A' ? 'PLAY' : pred.confidence_tier === 'B' ? 'Monitor' : 'Skip'}
+              <InfoTooltip text="A = best picks (edge ≥9%), B = good (5–9%), C = decent (3–5%)">
+                {pred.confidence_tier === 'A' ? 'PLAY' : pred.confidence_tier === 'B' ? 'Monitor' : 'Skip'}
+              </InfoTooltip>
             </span>
             <span className={clsx('font-mono text-sm font-bold', edgeColor(Math.abs(edgePct)))}>
-              {fmtEdge(edgePct)} edge
+              <InfoTooltip text="Your advantage over 50/50. Higher = better bet">
+                {fmtEdge(edgePct)} edge
+              </InfoTooltip>
             </span>
-            <span className="font-mono text-xs text-gray-400">{fmtProb(prob)} prob</span>
+            <span className="font-mono text-xs text-gray-400">
+              <InfoTooltip text="Chance this pick wins. 65% = wins 6-7 out of 10">
+                {fmtProb(prob)} prob
+              </InfoTooltip>
+            </span>
           </div>
         </div>
 
-        {/* Bottom bar: EV + Kelly stake */}
-        <div className="flex items-center gap-4 mt-3 pt-3 border-t border-surface-600 text-xs text-gray-400">
-          <span>EV: <span className={clsx('font-mono font-medium', parseFloat(pred.ev_per_unit) > 0 ? 'text-emerald-400' : 'text-red-400')}>
-            {pred.ev_per_unit > 0 ? '+' : ''}{parseFloat(pred.ev_per_unit || 0).toFixed(3)}u
-          </span></span>
+        {/* Bottom bar: EV + Kelly + Play button */}
+        <div className="flex items-center gap-3 mt-3 pt-3 border-t border-surface-600 text-xs text-gray-400">
+          <span>
+            <InfoTooltip text="Average profit per $1 bet. Positive = good, higher = better">EV</InfoTooltip>
+            : <span className={clsx('font-mono font-medium', parseFloat(pred.ev_per_unit) > 0 ? 'text-lime-400' : 'text-orange-400')}>
+              {pred.ev_per_unit > 0 ? '+' : ''}{parseFloat(pred.ev_per_unit || 0).toFixed(3)}u
+            </span>
+          </span>
           {stake > 0 && (
-            <span>Kelly stake: <span className="font-mono text-white">${stake.toFixed(2)}</span></span>
+            <span>
+              <InfoTooltip text="Suggested bet size based on how strong the pick is">Kelly</InfoTooltip>
+              : <span className="font-mono text-white">${stake.toFixed(2)}</span>
+            </span>
           )}
           <span className="ml-auto text-gray-600">{pred.model_version}</span>
+
+          {/* Play button */}
+          <button
+            onClick={(e) => { e.stopPropagation(); setShowBetModal(true) }}
+            className="flex items-center gap-1 bg-brand-500/20 hover:bg-brand-500/40 text-brand-400 border border-brand-500/50 hover:border-brand-400 rounded-lg px-2.5 py-1 text-xs font-bold transition-all hover:shadow-[0_0_10px_rgba(255,107,53,0.35)]"
+            aria-label="Log bet"
+          >
+            <PlayCircle size={12} />
+            Play
+          </button>
         </div>
       </div>
 
@@ -84,6 +112,14 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
           statType={pred.stat_type}
           line={pred.line_score}
           onClose={() => setShowDrawer(false)}
+        />
+      )}
+
+      {showBetModal && (
+        <BetLogModal
+          pick={pred}
+          platform="Today's Board"
+          onClose={() => setShowBetModal(false)}
         />
       )}
     </>

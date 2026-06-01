@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { TrendingUp, TrendingDown, ArrowUpDown } from 'lucide-react'
+import { TrendingUp, TrendingDown, ArrowUpDown, PlayCircle } from 'lucide-react'
 import clsx from 'clsx'
 import { api } from '../utils/api'
 import { PPFilterBar } from '../components/FilterBar'
 import { fmtStat, fmtEdge, fmtProb, fmtTime, tierColor, edgeColor, STAT_LABELS } from '../utils/format'
 import PlayerDrawer from '../components/PlayerDrawer'
+import InfoTooltip from '../components/InfoTooltip'
+import BetLogModal from '../components/BetLogModal'
 
 const SORT_KEYS = { edge: 'edge_pct', prob: 'model_prob', line: 'line_score' }
 
@@ -15,6 +17,7 @@ export default function PrizePicksPage() {
   const [selectedPlayer, setSelectedPlayer] = useState(null)
   const [sortBy, setSortBy] = useState('edge')
   const [sortDir, setSortDir] = useState('desc')
+  const [betPick, setBetPick] = useState(null)
 
   const { data: board, isLoading } = useQuery({
     queryKey: ['pp-board', tier, oddsType],
@@ -79,12 +82,17 @@ export default function PrizePicksPage() {
                 <th className="pb-2 pr-4 text-right">Model</th>
                 <th className="pb-2 pr-4">Direction</th>
                 <th className="pb-2 pr-4 text-right cursor-pointer select-none hover:text-gray-300" onClick={() => handleSort('edge')}>
-                  Edge<SortIcon col="edge" />
+                  <InfoTooltip text="Your advantage over 50/50. Higher = better bet">Edge</InfoTooltip>
+                  <SortIcon col="edge" />
                 </th>
                 <th className="pb-2 pr-4 text-right cursor-pointer select-none hover:text-gray-300" onClick={() => handleSort('prob')}>
-                  Prob<SortIcon col="prob" />
+                  <InfoTooltip text="Chance this pick wins. 65% = wins 6-7 out of 10">Prob</InfoTooltip>
+                  <SortIcon col="prob" />
                 </th>
-                <th className="pb-2">Tier</th>
+                <th className="pb-2 pr-4">
+                  <InfoTooltip text="A = best picks (edge ≥9%), B = good (5–9%), C = decent (3–5%)">Tier</InfoTooltip>
+                </th>
+                <th className="pb-2"></th>
               </tr>
             </thead>
             <tbody>
@@ -116,7 +124,7 @@ export default function PrizePicksPage() {
                     </td>
                     <td className="py-2.5 pr-4">
                       <span className={clsx('flex items-center gap-1 text-xs font-semibold',
-                        isOver ? 'text-emerald-400' : 'text-red-400')}>
+                        isOver ? 'text-lime-400' : 'text-orange-400')}>
                         {isOver ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
                         {row.model_direction}
                       </span>
@@ -125,10 +133,23 @@ export default function PrizePicksPage() {
                       {fmtEdge(edgePct)}
                     </td>
                     <td className="py-2.5 pr-4 text-right font-mono text-gray-400">{fmtProb(row.model_prob)}</td>
-                    <td className="py-2.5">
+                    <td className="py-2.5 pr-4">
                       <span className={clsx('text-xs font-semibold px-2 py-0.5 rounded-full border', tierColor(row.tier))}>
                         {row.tier}
                       </span>
+                    </td>
+                    <td className="py-2.5">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setBetPick(row)
+                        }}
+                        className="flex items-center gap-1 bg-brand-500/20 hover:bg-brand-500/40 text-brand-400 border border-brand-500/50 hover:border-brand-400 rounded-lg px-2.5 py-1 text-xs font-bold transition-all hover:shadow-[0_0_10px_rgba(255,107,53,0.35)] whitespace-nowrap"
+                        aria-label={`Log bet for ${row.player_name}`}
+                      >
+                        <PlayCircle size={12} />
+                        Play
+                      </button>
                     </td>
                   </tr>
                 )
@@ -144,6 +165,14 @@ export default function PrizePicksPage() {
           statType={selectedPlayer.stat}
           line={selectedPlayer.line}
           onClose={() => setSelectedPlayer(null)}
+        />
+      )}
+
+      {betPick && (
+        <BetLogModal
+          pick={betPick}
+          platform="PrizePicks"
+          onClose={() => setBetPick(null)}
         />
       )}
     </div>

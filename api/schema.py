@@ -409,6 +409,40 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_prop_lines_player_game_stat_source ON prop_lines(player_id, game_id, stat_type, source)",
         "ALTER TABLE prizepicks_edges ADD COLUMN agreement_status TEXT DEFAULT 'unconfirmed'",
         "ALTER TABLE underdog_edges   ADD COLUMN agreement_status TEXT DEFAULT 'unconfirmed'",
+        # ── Slate bet-logging tables ──────────────────────────────
+        """
+        CREATE TABLE IF NOT EXISTS slates (
+          id           INTEGER PRIMARY KEY,
+          name         TEXT NOT NULL,
+          platform     TEXT NOT NULL DEFAULT 'prizepicks',
+          date         TEXT NOT NULL,
+          stake_total  REAL NOT NULL DEFAULT 0.0,
+          payout_mult  REAL NOT NULL DEFAULT 3.0,
+          result       TEXT NOT NULL DEFAULT 'pending',
+          payout       REAL NOT NULL DEFAULT 0.0,
+          created_at   TEXT DEFAULT (datetime('now'))
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_slates_date ON slates(date)",
+        """
+        CREATE TABLE IF NOT EXISTS slate_picks (
+          id             INTEGER PRIMARY KEY,
+          slate_id       INTEGER NOT NULL REFERENCES slates(id) ON DELETE CASCADE,
+          player_id      INTEGER REFERENCES players(id),
+          game_id        INTEGER REFERENCES games(id),
+          stat_type      TEXT NOT NULL,
+          line_score     REAL NOT NULL,
+          direction      TEXT NOT NULL,
+          stake          REAL NOT NULL DEFAULT 0.0,
+          actual_stat    REAL,
+          result         TEXT NOT NULL DEFAULT 'pending',
+          prediction_id  INTEGER REFERENCES predictions(id),
+          created_at     TEXT DEFAULT (datetime('now'))
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_slate_picks_slate  ON slate_picks(slate_id)",
+        "CREATE INDEX IF NOT EXISTS idx_slate_picks_player ON slate_picks(player_id, stat_type)",
+        "CREATE INDEX IF NOT EXISTS idx_slate_picks_game   ON slate_picks(game_id)",
     ]
     with get_conn() as conn:
         for stmt in _migrations:

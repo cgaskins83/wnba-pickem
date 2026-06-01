@@ -1,6 +1,6 @@
 import { Routes, Route, NavLink } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { LayoutDashboard, Trophy, TrendingUp, Activity, Settings, AlertTriangle, CheckSquare } from 'lucide-react'
+import { LayoutDashboard, Trophy, TrendingUp, Activity, Settings, AlertTriangle, CheckSquare, CalendarDays } from 'lucide-react'
 import { api } from './utils/api'
 import BoardPage from './pages/BoardPage'
 import PrizePicksPage from './pages/PrizePicksPage'
@@ -9,6 +9,7 @@ import TrackerPage from './pages/TrackerPage'
 import ModelHealthPage from './pages/ModelHealthPage'
 import SettingsPage from './pages/SettingsPage'
 import SlateBuilderPage from './pages/SlateBuilderPage'
+import DailyTrackerPage from './pages/DailyTrackerPage'
 
 const NAV = [
   { to: '/', label: "Today's Board", icon: LayoutDashboard },
@@ -16,6 +17,7 @@ const NAV = [
   { to: '/checker', label: 'Line Checker', icon: CheckSquare },
   { to: '/slate', label: 'Slate Builder', icon: TrendingUp },
   { to: '/tracker', label: 'Tracker', icon: Activity },
+  { to: '/tracker/daily', label: 'Daily Bets', icon: CalendarDays },
   { to: '/health', label: 'Model Health', icon: AlertTriangle },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
@@ -42,22 +44,26 @@ export default function App() {
       )}
 
       {/* Top nav */}
-      <nav className="bg-surface-800 border-b border-surface-600 px-4 py-3 flex items-center gap-1 flex-wrap">
-        <span className="font-bold text-brand-400 text-lg mr-4">WNBA Pick'em</span>
+      <nav className="bg-surface-800 border-b border-surface-600/60 px-4 py-3 flex items-center gap-1 flex-wrap relative">
+        {/* gradient accent line at top of nav */}
+        <div className="absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-brand-500 via-amber-400 to-violet-500 opacity-80" />
+        <span className="font-bold text-lg mr-4 bg-gradient-to-r from-brand-400 to-amber-400 bg-clip-text text-transparent">
+          WNBA Pick'em
+        </span>
         {NAV.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
             end={to === '/'}
             className={({ isActive }) =>
-              `flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg transition-colors ${
+              `flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg transition-all ${
                 isActive
-                  ? 'bg-brand-600/20 text-brand-400'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-surface-700'
+                  ? 'bg-brand-500/20 text-brand-400 shadow-[inset_0_0_0_1px_rgba(255,107,53,0.3)]'
+                  : 'text-gray-400 hover:text-gray-100 hover:bg-surface-700'
               }`
             }
           >
-            <Icon size={15} />
+            <Icon size={15} className={undefined} />
             {label}
           </NavLink>
         ))}
@@ -71,6 +77,7 @@ export default function App() {
           <Route path="/checker" element={<LineCheckerPage />} />
           <Route path="/slate" element={<SlateBuilderPage />} />
           <Route path="/tracker" element={<TrackerPage />} />
+          <Route path="/tracker/daily" element={<DailyTrackerPage />} />
           <Route path="/health" element={<ModelHealthPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Routes>

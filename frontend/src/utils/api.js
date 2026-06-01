@@ -82,4 +82,10 @@ export const api = {
 
   // Health
   getHealth: () => req('/api/health'),
+
+  // Slates (bet logging)
+  getSlates:        (params = {}) => req(`/api/slates?${new URLSearchParams(params)}`),
+  createSlate:      (body) => req('/api/slates', { method: 'POST', body: JSON.stringify(body) }),
+  addPickToSlate:   (slateId, body) => req(`/api/slates/${slateId}/picks`, { method: 'POST', body: JSON.stringify(body) }),
+  getWeeklySummary: () => req('/api/slates/weekly'),
 }
