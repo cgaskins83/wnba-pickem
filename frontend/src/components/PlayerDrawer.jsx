@@ -21,7 +21,7 @@ export default function PlayerDrawer({ playerId, statType, line, onClose }) {
 
   const { data: logs } = useQuery({
     queryKey: ['player-logs', playerId, statType],
-    queryFn: () => api.getPlayerLogs(playerId, STAT_TO_COL[statType] || 'points', 10),
+    queryFn: () => api.getPlayerLogs(playerId, 10),
   })
 
   const chartData = logs

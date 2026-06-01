@@ -274,7 +274,29 @@ def list_slates(
             LIMIT ?
         """, params).fetchall()
 
-    return [dict(r) for r in rows]
+        slates = [dict(r) for r in rows]
+
+        # Attach picks to each slate in one query
+        if slates:
+            slate_ids = [s["id"] for s in slates]
+            placeholders = ",".join("?" * len(slate_ids))
+            pick_rows = conn.execute(f"""
+                SELECT sp.*, p.name AS player_name, p.position,
+                       t.abbreviation AS team_abbr
+                FROM slate_picks sp
+                LEFT JOIN players p ON p.id = sp.player_id
+                LEFT JOIN teams t   ON t.id = p.team_id
+                WHERE sp.slate_id IN ({placeholders})
+                ORDER BY sp.created_at
+            """, slate_ids).fetchall()
+
+            picks_by_slate: dict = {s["id"]: [] for s in slates}
+            for pk in pick_rows:
+                picks_by_slate[pk["slate_id"]].append(dict(pk))
+            for s in slates:
+                s["picks"] = picks_by_slate[s["id"]]
+
+    return slates
 
 
 # ── GET /api/slates/weekly ─────────────────────────────────────────────────────

@@ -64,9 +64,12 @@ export default function BetLogModal({ pick, platform, onClose }) {
       let slateId = selectedSlateId
 
       if (mode === 'new') {
+        const platformKey = platform.toLowerCase() === 'prizepicks' ? 'prizepicks'
+          : platform.toLowerCase() === 'underdog' ? 'underdog'
+          : 'other'
         const slate = await api.createSlate({
           name: slateName.trim() || defaultSlateName(),
-          platform,
+          platform: platformKey,
           date: todayStr(),
           payout_mult: payoutMult,
         })
