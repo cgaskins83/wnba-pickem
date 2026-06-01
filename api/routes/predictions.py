@@ -53,13 +53,17 @@ def list_predictions(
                    CASE WHEN g.home_team_id = p.team_id THEN at2.abbreviation
                         WHEN g.away_team_id = p.team_id THEN ht.abbreviation
                    END AS opp_abbr,
-                   CASE WHEN pred.game_id IS NULL THEN 'partial' ELSE 'full' END AS feature_completeness
+                   CASE WHEN pred.game_id IS NULL THEN 'partial' ELSE 'full' END AS feature_completeness,
+                   rs.l5_avg
             FROM predictions pred
             JOIN players p    ON p.id   = pred.player_id
             JOIN teams t      ON t.id   = p.team_id
             LEFT JOIN games g ON g.id   = pred.game_id
             LEFT JOIN teams ht  ON ht.id  = g.home_team_id
             LEFT JOIN teams at2 ON at2.id = g.away_team_id
+            LEFT JOIN rolling_stats rs
+                   ON rs.player_id = pred.player_id
+                  AND rs.stat_type = pred.stat_type
             LEFT JOIN prizepicks_edges pe
                    ON pe.player_id = pred.player_id
                   AND pe.stat_type = pred.stat_type

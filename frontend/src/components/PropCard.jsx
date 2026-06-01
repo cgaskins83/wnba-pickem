@@ -55,6 +55,11 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
             </div>
             <div className="text-xs text-gray-500 mt-0.5">
               vs {pred.opp_abbr} · {fmtTime(pred.game_time)}
+              {pred.l5_avg != null && (
+                <span className="ml-2 text-gray-400">
+                  L5 avg: <span className="text-white font-mono">{parseFloat(pred.l5_avg).toFixed(1)}</span>
+                </span>
+              )}
             </div>
           </div>
 
