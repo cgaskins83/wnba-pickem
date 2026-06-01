@@ -44,7 +44,7 @@ export default function TrackerPage() {
         {TABS.map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={clsx('pb-2 text-sm font-medium transition-colors border-b-2 -mb-px',
-              tab === t ? 'border-brand-500 text-brand-400' : 'border-transparent text-gray-400 hover:text-gray-200')}>
+              tab === t ? 'border-brand-500 text-brand-400 bg-brand-500/10' : 'border-transparent text-gray-400 hover:text-gray-200')}>
             {t}
           </button>
         ))}
@@ -94,7 +94,7 @@ function AutoPicksTab({ picks }) {
               <td className="py-2 pr-4 text-right font-mono">{fmtStat(pick.actual_stat)}</td>
               <td className="py-2 pr-4 text-gray-400 text-xs">{pick.model_direction}</td>
               <td className="py-2 pr-4">
-                <span className={clsx('text-xs font-bold', pick.result === 'HIT' ? 'text-emerald-400' : 'text-red-400')}>
+                <span className={clsx('text-xs font-bold', pick.result === 'HIT' ? 'text-lime-400' : 'text-orange-400')}>
                   {pick.result}
                 </span>
               </td>
@@ -243,15 +243,15 @@ function ManualTab({ picks }) {
                 <td className="py-2 pr-4 text-right font-mono text-gray-300">${parseFloat(p.stake || 0).toFixed(2)}</td>
                 <td className="py-2">
                   {p.result ? (
-                    <span className={clsx('text-xs font-bold', p.result === 'HIT' ? 'text-emerald-400' : 'text-red-400')}>
+                    <span className={clsx('text-xs font-bold', p.result === 'HIT' ? 'text-lime-400' : 'text-orange-400')}>
                       {p.result}
                     </span>
                   ) : (
                     <div className="flex gap-1">
                       <button onClick={() => settle.mutate({ id: p.id, result: 'HIT' })}
-                        className="text-xs px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/40">Hit</button>
+                        className="text-xs px-2 py-0.5 rounded bg-lime-500/20 text-lime-400 hover:bg-lime-500/40">Hit</button>
                       <button onClick={() => settle.mutate({ id: p.id, result: 'MISS' })}
-                        className="text-xs px-2 py-0.5 rounded bg-red-500/20 text-red-400 hover:bg-red-500/40">Miss</button>
+                        className="text-xs px-2 py-0.5 rounded bg-orange-500/20 text-orange-400 hover:bg-orange-500/40">Miss</button>
                     </div>
                   )}
                 </td>

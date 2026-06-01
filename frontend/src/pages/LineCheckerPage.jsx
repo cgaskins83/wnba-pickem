@@ -9,10 +9,10 @@ const STAT_TYPES = ['PTS', 'REB', 'AST', 'PRA', 'PR', 'PA', 'STL', 'BLK', '3PM']
 const PLATFORMS  = ['PrizePicks', 'ParlayPlay', 'Chalkboard', 'Dabble', 'Other']
 
 const TIER_STYLE = {
-  A:    'bg-emerald-500/20 text-emerald-400 border-emerald-500/40',
-  B:    'bg-brand-500/20  text-brand-400  border-brand-500/40',
-  C:    'bg-amber-500/20  text-amber-400  border-amber-500/40',
-  NONE: 'bg-surface-700  text-gray-500   border-surface-600',
+  A:    'bg-amber-500/25 text-amber-300 border-amber-400/50 shadow-[0_0_8px_rgba(251,191,36,0.2)]',
+  B:    'bg-cyan-500/20  text-cyan-300  border-cyan-400/40',
+  C:    'bg-violet-500/20 text-violet-300 border-violet-400/40',
+  NONE: 'bg-surface-700  text-gray-500  border-surface-600',
 }
 const TIER_LABEL = { A: 'Play', B: 'Monitor', C: 'Skip', NONE: 'No Edge' }
 
@@ -177,12 +177,12 @@ export default function LineCheckerPage() {
                   <td className="px-4 py-3 text-gray-300">{STAT_LABELS[r.stat] || r.stat}</td>
                   <td className="px-4 py-3 text-right font-mono text-white">{r.line}</td>
                   <td className="px-4 py-3">
-                    <span className={clsx('text-xs font-semibold', r.direction === 'OVER' ? 'text-emerald-400' : 'text-red-400')}>
+                    <span className={clsx('text-xs font-semibold', r.direction === 'OVER' ? 'text-lime-400' : 'text-orange-400')}>
                       {r.direction}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right text-gray-300">{fmtProb(r.prob)}</td>
-                  <td className={clsx('px-4 py-3 text-right font-semibold', r.edge > 0 ? 'text-emerald-400' : 'text-gray-500')}>
+                  <td className={clsx('px-4 py-3 text-right font-semibold', r.edge > 0 ? 'text-lime-400' : 'text-gray-500')}>
                     {fmtEdge(r.edge)}
                   </td>
                   <td className="px-4 py-3 text-center">

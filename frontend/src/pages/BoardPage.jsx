@@ -150,12 +150,12 @@ export default function BoardPage() {
                 onClick={() => setSelectedGameId(isSelected ? null : g.id)}
                 className={`shrink-0 text-xs text-center min-w-[120px] rounded-lg px-3 py-2 border transition-colors ${
                   isSelected
-                    ? 'bg-brand-500 border-brand-400 text-white'
+                    ? 'bg-brand-500/30 border-brand-400 text-brand-300 shadow-[0_0_10px_rgba(255,107,53,0.3)]'
                     : 'bg-surface-800 border-surface-700 text-gray-300 hover:border-brand-500'
                 }`}
               >
                 <div className="font-medium">{g.away_abbr} @ {g.home_abbr}</div>
-                <div className={`mt-0.5 ${isSelected ? 'text-brand-100' : 'text-gray-500'}`}>
+                <div className={`mt-0.5 ${isSelected ? 'text-brand-300' : 'text-gray-500'}`}>
                   {fmtTime(g.game_time)}
                 </div>
               </button>
@@ -177,7 +177,7 @@ export default function BoardPage() {
             className={clsx(
               'text-xs px-2.5 py-1 rounded-full border transition-colors',
               sortBy === opt.key
-                ? 'bg-brand-500/20 border-brand-500 text-brand-300'
+                ? 'bg-brand-500/20 border-brand-400 text-brand-400'
                 : 'border-surface-600 text-gray-400 hover:border-gray-500'
             )}
           >

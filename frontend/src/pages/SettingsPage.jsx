@@ -95,7 +95,7 @@ export default function SettingsPage() {
                 onClick={() => setForm(p => ({ ...p, kelly_fraction: f }))}
                 className={`flex-1 py-2 rounded-lg text-sm font-medium border transition-colors ${
                   form.kelly_fraction === f
-                    ? 'bg-brand-600/20 border-brand-500 text-brand-400'
+                    ? 'bg-brand-500/20 border-brand-400 text-brand-400'
                     : 'border-surface-600 text-gray-400 hover:border-surface-500'
                 }`}
               >
@@ -329,7 +329,7 @@ function UnderdogBookmarklet() {
         href={`javascript:${code}`}
         onClick={e => e.preventDefault()}
         draggable
-        className="shrink-0 px-3 py-1.5 rounded-md bg-brand-600 text-white text-xs font-semibold cursor-grab active:cursor-grabbing select-none"
+        className="shrink-0 px-3 py-1.5 rounded-md bg-brand-500 text-white text-xs font-semibold cursor-grab active:cursor-grabbing select-none shadow-[0_0_8px_rgba(255,107,53,0.3)]"
         title="Drag this to your bookmarks bar"
       >
         🏀 UD Token

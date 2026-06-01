@@ -54,10 +54,10 @@ export function PPFilterBar({ tier, onTierChange, oddsType, onOddsTypeChange }) 
             className={clsx(
               'text-sm px-3 py-1 rounded-full border transition-colors font-medium',
               tier === t
-                ? t === 'A' ? 'bg-amber-500/20 border-amber-500/50 text-amber-400'
-                  : t === 'B' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400'
-                  : t === 'C' ? 'bg-indigo-500/20 border-indigo-500/50 text-indigo-400'
-                  : 'bg-brand-600/20 border-brand-500/50 text-brand-400'
+                ? t === 'A' ? 'bg-amber-500/25 border-amber-400/60 text-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.25)]'
+                  : t === 'B' ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-300'
+                  : t === 'C' ? 'bg-violet-500/20 border-violet-400/50 text-violet-300'
+                  : 'bg-brand-500/20 border-brand-400/50 text-brand-400'
                 : 'border-surface-600 text-gray-400 hover:text-gray-200'
             )}
           >
@@ -72,7 +72,7 @@ export function PPFilterBar({ tier, onTierChange, oddsType, onOddsTypeChange }) 
             className={clsx(
               'text-sm px-3 py-1 rounded-full border transition-colors font-medium',
               oddsType === o.key
-                ? 'bg-brand-600/20 border-brand-500/50 text-brand-400'
+                ? 'bg-brand-500/20 border-brand-400/50 text-brand-400'
                 : 'border-surface-600 text-gray-400 hover:text-gray-200'
             )}
           >

@@ -76,7 +76,7 @@ export default function UnderdogPage() {
                     <td className="py-2.5 pr-4 text-right font-mono font-bold text-white">{fmtStat(row.line_score)}</td>
                     <td className="py-2.5 pr-4">
                       <span className={clsx('flex items-center gap-1 text-xs font-semibold',
-                        isOver ? 'text-emerald-400' : 'text-red-400')}>
+                        isOver ? 'text-lime-400' : 'text-orange-400')}>
                         {isOver ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
                         {row.model_direction}
                       </span>

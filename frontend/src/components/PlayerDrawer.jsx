@@ -68,7 +68,7 @@ export default function PlayerDrawer({ playerId, statType, line, onClose }) {
               {hitRate && (
                 <span className="text-xs font-mono text-gray-400">
                   Hit rate @ {fmtStat(line)}: <span className={clsx(
-                    'font-bold', parseInt(hitRate) >= 60 ? 'text-emerald-400' : 'text-red-400'
+                    'font-bold', parseInt(hitRate) >= 60 ? 'text-lime-400' : 'text-orange-400'
                   )}>{hitRate}%</span>
                 </span>
               )}
@@ -137,7 +137,7 @@ export default function PlayerDrawer({ playerId, statType, line, onClose }) {
                         <tr key={i} className="border-b border-surface-700/50">
                           <td className="py-1.5 pr-3 text-gray-400">{fmtDate(log.game_time)}</td>
                           <td className="py-1.5 pr-3 text-gray-300">{log.opp_abbr}</td>
-                          <td className={clsx('py-1.5 pr-3 text-right font-mono font-bold', hit ? 'text-emerald-400' : 'text-red-400')}>
+                          <td className={clsx('py-1.5 pr-3 text-right font-mono font-bold', hit ? 'text-lime-400' : 'text-orange-400')}>
                             {fmtStat(log.value)}
                           </td>
                           <td className="py-1.5 text-right text-gray-500">{fmtStat(log.minutes)}</td>

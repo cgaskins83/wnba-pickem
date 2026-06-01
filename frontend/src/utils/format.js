@@ -15,18 +15,18 @@ export const tierColor = (tier) => ({
   A: 'badge-a',
   B: 'badge-b',
   C: 'badge-c',
-}[tier] || 'text-gray-600 border-gray-700 bg-gray-800/20 text-xs font-semibold px-2 py-0.5 rounded-full border')
+}[tier] || 'text-gray-500 border-gray-700 bg-gray-800/20 text-xs font-semibold px-2 py-0.5 rounded-full border')
 
 export const tierBorderColor = (tier) => ({
-  A: 'border-amber-500/40',
-  B: 'border-emerald-500/40',
-  C: 'border-indigo-500/40',
+  A: 'border-amber-400/50',
+  B: 'border-cyan-400/40',
+  C: 'border-violet-400/40',
 }[tier] || 'border-surface-600')
 
 export const edgeColor = (edge) => {
-  if (edge >= 9) return 'text-amber-400'
-  if (edge >= 5) return 'text-emerald-400'
-  if (edge >= 3) return 'text-indigo-400'
+  if (edge >= 9) return 'text-amber-300'
+  if (edge >= 5) return 'text-lime-400'
+  if (edge >= 3) return 'text-violet-400'
   return 'text-gray-500'
 }
 

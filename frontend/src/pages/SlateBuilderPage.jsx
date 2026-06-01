@@ -67,7 +67,7 @@ export default function SlateBuilderPage() {
               onClick={() => setPlatform(p)}
               className={clsx('text-sm px-3 py-1.5 rounded-lg border transition-colors',
                 platform === p
-                  ? 'bg-brand-600/20 border-brand-500/50 text-brand-400'
+                  ? 'bg-brand-500/20 border-brand-400/50 text-brand-400'
                   : 'border-surface-600 text-gray-400 hover:text-gray-200'
               )}
             >
@@ -89,7 +89,7 @@ export default function SlateBuilderPage() {
                   <div className="text-xs text-gray-400">
                     {STAT_LABELS[p.stat_type] || p.stat_type} · {fmtStat(p.line_score)} · {p.model_direction}
                   </div>
-                  <div className="text-xs text-emerald-400 font-mono">{fmtEdge(p.edge_pct)}</div>
+                  <div className="text-xs text-lime-400 font-mono">{fmtEdge(p.edge_pct)}</div>
                 </div>
                 <button
                   onClick={() => addPick(p)}
@@ -133,7 +133,7 @@ export default function SlateBuilderPage() {
                       {STAT_LABELS[p.stat_type]} · {fmtStat(p.line_score)} {p.model_direction}
                     </div>
                     <div className="text-xs font-mono">
-                      <span className="text-emerald-400">{fmtEdge(p.edge_pct)}</span>
+                      <span className="text-lime-400">{fmtEdge(p.edge_pct)}</span>
                       <span className="text-gray-500 ml-2">{fmtProb(p.model_prob)}</span>
                     </div>
                   </div>
@@ -150,7 +150,7 @@ export default function SlateBuilderPage() {
               <div className="grid grid-cols-2 gap-3 text-center">
                 <div>
                   <div className="text-xs text-gray-400">Hit Probability</div>
-                  <div className="font-mono text-2xl font-bold text-brand-400 mt-0.5">
+                  <div className="font-mono text-2xl font-bold text-brand-500 mt-0.5">
                     {(combinedProb * 100).toFixed(1)}%
                   </div>
                 </div>
@@ -166,7 +166,7 @@ export default function SlateBuilderPage() {
                   <div>
                     <div className="text-xs text-gray-400">EV per $100</div>
                     <div className={clsx('font-mono text-sm font-bold mt-0.5',
-                      combinedProb * payout >= 1 ? 'text-emerald-400' : 'text-red-400')}>
+                      combinedProb * payout >= 1 ? 'text-lime-400' : 'text-orange-400')}>
                       {combinedProb * payout >= 1 ? '+' : ''}{((combinedProb * payout - 1) * 100).toFixed(1)}%
                     </div>
                   </div>

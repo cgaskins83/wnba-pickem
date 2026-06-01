@@ -108,14 +108,14 @@ function PerfTable({ title, rows }) {
                 <tr key={row.tier} className="border-b border-surface-700/50">
                   <td className="py-2 pr-4">
                     <span className={clsx('text-xs font-semibold',
-                      row.tier === 'A' ? 'text-amber-400'
-                      : row.tier === 'B' ? 'text-emerald-400'
-                      : 'text-indigo-400'
+                      row.tier === 'A' ? 'text-amber-300'
+                      : row.tier === 'B' ? 'text-cyan-300'
+                      : 'text-violet-400'
                     )}>{TIER_DISPLAY[row.tier] || row.tier}</span>
                   </td>
                   <td className="py-2 pr-4 text-right font-mono text-gray-400">{row.total}</td>
                   <td className={clsx('py-2 text-right font-mono font-bold',
-                    wr >= 60 ? 'text-emerald-400' : wr >= 50 ? 'text-gray-300' : 'text-red-400'
+                    wr >= 60 ? 'text-lime-400' : wr >= 50 ? 'text-gray-300' : 'text-orange-400'
                   )}>{wr}%</td>
                 </tr>
               )
