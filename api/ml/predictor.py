@@ -46,7 +46,7 @@ def _is_lgbm_bundle(model) -> bool:
     return isinstance(model, dict) and "tweedie" in model
 
 
-def cap_probability(p_over: float, floor: float = 0.05, ceiling: float = 0.95) -> float:
+def cap_probability(p_over: float, floor: float = 0.15, ceiling: float = 0.85) -> float:
     return max(floor, min(ceiling, p_over))
 
 
@@ -186,10 +186,10 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         mu_blended = median_blended = mu = median_pred = sigma = None
         mu_raw = median_raw = None
 
-    # ── Confidence capping — floor 5%, ceiling 95% ───────────────
-    # Prevents extreme probabilities (1-3%) from generating misleadingly
-    # large edges. Applied before direction/edge so all downstream values
-    # (EV, Kelly, tier) reflect the capped probability.
+    # ── Confidence capping — floor 15%, ceiling 85% ─────────────
+    # Caps max edge at 35%. Prevents extreme model outputs from generating
+    # misleading Kelly/EV values. Applied before direction/edge so all
+    # downstream values reflect the capped probability.
     prob_over_raw  = prob_over_val  # preserve for suppression audit log
     prob_over_val  = cap_probability(prob_over_val)
     prob_under_val = 1 - prob_over_val
@@ -212,14 +212,15 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     # after blending — genuinely uncertain territory.
     elif median_blended is not None:
         median_dir = "OVER" if median_blended > line else "UNDER"
-        if median_dir != direction:
+        mu_dir     = "OVER" if mu_blended     > line else "UNDER"
+        if median_dir != direction or mu_dir != direction:
             suppression_reason = "direction_disagreement"
 
     # Layer 3 — below noise floor: |mu - line| is smaller than model MAE noise.
     # Both models agree on direction but the gap is too thin to trust.
     if suppression_reason is None and mu_blended is not None:
         min_gap = MIN_GAP.get(stat_type.upper(), 0.5)
-        if abs(mu_blended - line) < min_gap:
+        if abs(mu_blended - line) < min_gap or abs(median_blended - line) < min_gap:
             suppression_reason = "below_noise_floor"
 
     if suppression_reason:
