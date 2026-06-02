@@ -317,7 +317,7 @@ CREATE TABLE IF NOT EXISTS suppressed_picks (
   game_id             INTEGER REFERENCES games(id),
   stat_type           TEXT NOT NULL,
   line_score          REAL NOT NULL,
-  suppression_reason  TEXT NOT NULL,  -- 'baseline_only', 'direction_disagreement', 'below_noise_floor'
+  suppression_reason  TEXT NOT NULL,  -- 'baseline_only', 'direction_disagreement', 'below_noise_floor', 'structural_no_signal', 'structural_underprice'
   mu_raw              REAL,           -- Tweedie mu before shrinkage
   median_raw          REAL,           -- q50 before shrinkage
   mu_blended          REAL,           -- Tweedie mu after shrinkage

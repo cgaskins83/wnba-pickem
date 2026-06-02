@@ -29,6 +29,13 @@ MIN_GAP = {
     "PRA": 2.5, "PR":  2.0,  "PA":  1.75,
 }
 
+# Stats with no model edge in either direction (live: STL hits 35-37% on 96 picks).
+SUPPRESSED_STAT_TYPES = {"STL"}
+
+# Stat/direction combos where the market systematically underprices the line
+# (live: PA UNDER hits 40% on 20 picks; PA OVER is fine at 59%).
+SUPPRESSED_STAT_DIRECTIONS = {("PA", "UNDER")}
+
 
 def american_to_decimal(odds: int) -> float:
     return (odds / 100 + 1) if odds > 0 else (100 / abs(odds) + 1)
@@ -198,30 +205,37 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     eff_prob  = prob_over_val if direction == "OVER" else prob_under_val
     edge_pct  = round((eff_prob - 0.5) * 100, 2)
 
-    # ── Step 3: Three-layer suppression filter ────────────────────
-    # Each layer operates on already-corrected (blended) data.
-    # All triggered reasons are collected; pick is suppressed if any fire.
+    # ── Step 3: Suppression filter ────────────────────────────────
+    # Structural checks fire first. Signal-based checks only run when
+    # no structural suppression applies.
     suppression_reason = None
 
-    # Layer 1 — no career history: n=0 and no prior avg (rookie / new signing)
-    if shrink_weight == 0.0 and prior_avg is None:
-        suppression_reason = "baseline_only"
+    # Structural suppressions — stat has no model edge or known directional bias
+    if stat_type in SUPPRESSED_STAT_TYPES:
+        suppression_reason = "structural_no_signal"
+    elif (stat_type, direction) in SUPPRESSED_STAT_DIRECTIONS:
+        suppression_reason = "structural_underprice"
 
-    # Layer 2 — direction disagreement: median_pred and prob-based direction
-    # land on opposite sides of the line. Tweedie and quantile model disagree
-    # after blending — genuinely uncertain territory.
-    elif median_blended is not None:
-        median_dir = "OVER" if median_blended > line else "UNDER"
-        mu_dir     = "OVER" if mu_blended     > line else "UNDER"
-        if median_dir != direction or mu_dir != direction:
-            suppression_reason = "direction_disagreement"
+    if suppression_reason is None:
+        # Layer 1 — no career history: n=0 and no prior avg (rookie / new signing)
+        if shrink_weight == 0.0 and prior_avg is None:
+            suppression_reason = "baseline_only"
 
-    # Layer 3 — below noise floor: |mu - line| is smaller than model MAE noise.
-    # Both models agree on direction but the gap is too thin to trust.
-    if suppression_reason is None and mu_blended is not None:
-        min_gap = MIN_GAP.get(stat_type.upper(), 0.5)
-        if abs(mu_blended - line) < min_gap or abs(median_blended - line) < min_gap:
-            suppression_reason = "below_noise_floor"
+        # Layer 2 — direction disagreement: median_pred and prob-based direction
+        # land on opposite sides of the line. Tweedie and quantile model disagree
+        # after blending — genuinely uncertain territory.
+        elif median_blended is not None:
+            median_dir = "OVER" if median_blended > line else "UNDER"
+            mu_dir     = "OVER" if mu_blended     > line else "UNDER"
+            if median_dir != direction or mu_dir != direction:
+                suppression_reason = "direction_disagreement"
+
+        # Layer 3 — below noise floor: |mu - line| is smaller than model MAE noise.
+        # Both models agree on direction but the gap is too thin to trust.
+        if suppression_reason is None and mu_blended is not None:
+            min_gap = MIN_GAP.get(stat_type.upper(), 0.5)
+            if abs(mu_blended - line) < min_gap or abs(median_blended - line) < min_gap:
+                suppression_reason = "below_noise_floor"
 
     if suppression_reason:
         logger.info(
