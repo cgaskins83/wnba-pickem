@@ -58,10 +58,11 @@ _LGBM_SMALL_N = dict(
     verbose=-1,
 )
 
-# Minimum prop-line rows before falling back to the game-logs regime.
-# Set above the 2026-season-only row counts (95–412) so all stats use the
-# 17k-row game-logs regime until enough live lines have accumulated.
-_PROPLINES_FALLBACK_THRESHOLD = 500
+# Minimum prop-line rows before using prop-lines instead of game-logs.
+# Raised to 5000: prop_lines counts (max ~643 as of June 2026) are too small
+# to produce reliable walk-forward CV folds. Keep all stats on the 17k-row
+# game-logs regime until multiple seasons of prop-line data have accumulated.
+_PROPLINES_FALLBACK_THRESHOLD = 5000
 
 
 def _make_bundle(X: pd.DataFrame, y: pd.Series, params: dict | None = None) -> dict:
