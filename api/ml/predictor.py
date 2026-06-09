@@ -175,6 +175,17 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
             mu_blended     = mu_raw
             median_blended = median_raw
 
+        # ── Form adjustment: reduce over-regression toward career mean ────────
+        # Tweedie regresses toward L10/season_avg. PrizePicks lines track L5.
+        # Result: mu < line even when L5 > line → systematic UNDER bias.
+        # Only blend upward (L5 > mu) — don't push mu down on cold streaks,
+        # which would introduce the opposite OVER bias.
+        _l5 = float(feat.get("l5_avg", mu_blended))
+        _W  = 0.35
+        if _l5 > mu_blended:
+            mu_blended     = max(_W * _l5 + (1 - _W) * mu_blended, 0.01)
+            median_blended = _W * _l5 + (1 - _W) * median_blended
+
         if calibrator is not None:
             eta     = float(calibrator["threshold"])
             q15_cal = max(floor_pred - eta, 0.0)
