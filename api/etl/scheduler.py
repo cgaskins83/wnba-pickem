@@ -84,6 +84,78 @@ def weekly_retrain():
     run_slate_predictions()
 
 
+def _discord_notify(message: str):
+    """Post a message to the configured Discord webhook. No-ops if URL not set."""
+    webhook_url = os.getenv("DISCORD_WEBHOOK_URL")
+    if not webhook_url:
+        return
+    try:
+        import httpx
+        httpx.post(webhook_url, json={"content": message}, timeout=10)
+    except Exception as e:
+        logger.warning(f"Discord notify failed: {e}")
+
+
+def _write_staleness_status(status: str, age_hours):
+    from db import get_conn
+    value = status if age_hours is None else f"{status}:{age_hours:.1f}h"
+    now   = datetime.utcnow().isoformat()
+    with get_conn() as conn:
+        conn.execute("""
+            INSERT INTO system_status (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        """, ("prizepicks_data_freshness", value, now))
+
+
+def check_data_staleness():
+    """
+    Alert if prizepicks_lines hasn't been updated in > 18h.
+    Fires hourly at :15 — catches a morning failure before evening games tip off.
+    Notifies Discord on ok→stale transition and every 6h while stale.
+    Writes system_status every cycle for the in-app banner.
+    """
+    from db import get_conn
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT MAX(fetched_at) AS last_fetch FROM prizepicks_lines"
+        ).fetchone()
+
+    last_fetch = row["last_fetch"] if row else None
+    if not last_fetch:
+        msg = "⚠️ WNBA Pick'em: prizepicks_lines is empty — no lines ever fetched."
+        logger.error(msg)
+        _discord_notify(msg)
+        _write_staleness_status("empty", None)
+        return
+
+    try:
+        last_dt   = datetime.fromisoformat(str(last_fetch).replace("Z", "+00:00"))
+        now_utc   = datetime.utcnow().replace(tzinfo=last_dt.tzinfo)
+        age_hours = (now_utc - last_dt).total_seconds() / 3600
+    except Exception as e:
+        logger.warning(f"Staleness check: could not parse fetched_at '{last_fetch}': {e}")
+        return
+
+    if age_hours > 18:
+        msg = (
+            f"⚠️ WNBA Pick'em: PrizePicks lines stale — "
+            f"last fetch {age_hours:.0f}h ago. Check cookie / rate-limit status."
+        )
+        logger.error(msg)
+        # Only ping on ok→stale transition or every 6h while stale to avoid spam
+        with get_conn() as conn:
+            prev = conn.execute(
+                "SELECT value FROM system_status WHERE key='prizepicks_data_freshness'"
+            ).fetchone()
+        prev_stale = prev and str(prev["value"]).startswith("stale")
+        if not prev_stale or int(age_hours) % 6 == 0:
+            _discord_notify(msg)
+        _write_staleness_status("stale", age_hours)
+    else:
+        logger.info(f"Data freshness OK: last fetch {age_hours:.1f}h ago")
+        _write_staleness_status("ok", age_hours)
+
+
 def weekly_backup():
     """SQLite backup — copy the DB file to /data/backups/."""
     from db import DB_PATH
@@ -227,6 +299,9 @@ def start_scheduler() -> BackgroundScheduler:
     scheduler.add_job(weekly_retrain,    CronTrigger(day_of_week="mon", hour=4, minute=0), id="weekly_retrain",  replace_existing=True)
     scheduler.add_job(weekly_roster_sync,CronTrigger(day_of_week="wed", hour=5, minute=0), id="weekly_roster",   replace_existing=True)
     scheduler.add_job(weekly_backup,     CronTrigger(day_of_week="sun", hour=3, minute=0), id="weekly_backup",   replace_existing=True)
+
+    # Data freshness — hourly at :15, alerts Discord on stale lines
+    scheduler.add_job(check_data_staleness, CronTrigger(minute=15), id="staleness_check", replace_existing=True)
 
     scheduler.start()
     logger.info("Background scheduler started")

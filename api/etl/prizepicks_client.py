@@ -94,6 +94,15 @@ def fetch_projections() -> dict:
         _upsert_status("prizepicks_cookie_status", "expired")
         return {}
 
+    if r.status_code == 429:
+        retry_after = r.headers.get("Retry-After", "unknown")
+        logger.warning(
+            f"PrizePicks rate limited (429). Retry-After: {retry_after}s. "
+            f"Backing off — scheduler will retry at next scheduled run."
+        )
+        _upsert_status("prizepicks_fetch_status", f"rate_limited:retry_after={retry_after}")
+        return {}
+
     r.raise_for_status()
     _upsert_status("prizepicks_cookie_status", "active")
     _upsert_status("last_pp_fetch", datetime.utcnow().isoformat())
