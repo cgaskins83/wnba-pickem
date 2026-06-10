@@ -168,20 +168,22 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
     shrink_weight, n_season_games, prior_avg = _get_shrinkage(player_id, game_id, stat_type)
 
     if _is_lgbm_bundle(model):
+        # ── Use q50 (median) as primary mu ───────────────────────────────────
+        # Tweedie variance_power=1.5 asymmetrically penalizes over-predictions,
+        # causing systematic ~20% downward bias in its mean (mu_raw). q50 uses
+        # symmetric quantile loss and is better calibrated as a location estimate.
+        # mu_raw is retained only for phi-based sigma when no calibrator exists.
         if prior_avg is not None and shrink_weight < 1.0:
-            mu_blended     = max(shrink_weight * mu_raw + (1 - shrink_weight) * prior_avg, 0.01)
-            median_blended = shrink_weight * median_raw + (1 - shrink_weight) * prior_avg
+            mu_blended     = max(shrink_weight * median_raw + (1 - shrink_weight) * prior_avg, 0.01)
+            median_blended = mu_blended
         else:
-            mu_blended     = mu_raw
+            mu_blended     = max(median_raw, 0.01)
             median_blended = median_raw
 
-        # ── Form adjustment: reduce over-regression toward career mean ────────
-        # Tweedie regresses toward L10/season_avg. PrizePicks lines track L5.
-        # Result: mu < line even when L5 > line → systematic UNDER bias.
-        # Only blend upward (L5 > mu) — don't push mu down on cold streaks,
-        # which would introduce the opposite OVER bias.
+        # Light L5 form adjustment — q50 may still under-weight very recent form.
+        # Reduced to 0.15 (was 0.35 against Tweedie); only applied upward.
         _l5 = float(feat.get("l5_avg", mu_blended))
-        _W  = 0.35
+        _W  = 0.15
         if _l5 > mu_blended:
             mu_blended     = max(_W * _l5 + (1 - _W) * mu_blended, 0.01)
             median_blended = _W * _l5 + (1 - _W) * median_blended
