@@ -223,19 +223,14 @@ def compute_edges(stored_lines: list):
 
         odds_type = item.get("odds_type", "standard")
 
-        # Low-line guard: p_over uses a Normal approximation, which breaks down on
-        # small discrete counts (line <= 2.5) and produces fake 20-30% edges.
-        # STL/BLK/3PM are almost entirely removed (nearly all WNBA lines are ≤ 2.5).
-        # REB/AST only lose deep-bench low lines; normal 4.5-9.5 lines pass through.
-        # Skip these until count stats get a proper Poisson/NB distribution (Phase 3).
-        _LOW_LINE_GUARD = {"STL": 2.5, "BLK": 2.5, "3PM": 2.5, "REB": 2.5, "AST": 2.5}
+        # Low-line guard → WATCH tier: p_over uses a Normal approximation, which
+        # breaks down on small discrete counts (line ≤ 2.5; PTS ≤ 5.5) and produces
+        # inflated edges. Props stay on the board for data collection but are
+        # down-tiered to WATCH (untrusted) until count stats get a proper
+        # Poisson/NB distribution (Phase 3, roadmap item 10).
+        _LOW_LINE_GUARD = {"STL": 2.5, "BLK": 2.5, "3PM": 2.5, "REB": 2.5, "AST": 2.5, "PTS": 5.5}
         _guard_ceiling = _LOW_LINE_GUARD.get(item["stat_type"])
-        if _guard_ceiling and float(item["line"]) <= _guard_ceiling:
-            logger.debug(
-                f"Low-line guard: skipping {item['stat_type']} line={item['line']} "
-                f"for player {item['player_id']}"
-            )
-            continue
+        _is_watch = bool(_guard_ceiling and float(item["line"]) <= _guard_ceiling)
 
         try:
             pred = predict_single(
@@ -274,6 +269,10 @@ def compute_edges(stored_lines: list):
                 if edge_pct >= threshold:
                     tier = tier_name
                     break
+
+        # Low-line guard override — after normal tier so it always wins
+        if _is_watch:
+            tier = "WATCH"
 
         with get_conn() as conn:
             conn.execute("""
