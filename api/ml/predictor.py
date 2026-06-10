@@ -175,7 +175,7 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
         # mu_raw is retained only for phi-based sigma when no calibrator exists.
         if prior_avg is not None and shrink_weight < 1.0:
             mu_blended     = max(shrink_weight * median_raw + (1 - shrink_weight) * prior_avg, 0.01)
-            median_blended = mu_blended
+            median_blended = median_raw  # keep q50 pure — don't blend with prior
         else:
             mu_blended     = max(median_raw, 0.01)
             median_blended = median_raw
@@ -195,9 +195,11 @@ def predict_single(player_id: int, game_id: int, stat_type: str, line: float,
             sigma   = max((q85_cal - q15_cal) / (2 * 1.0364), 0.01)
         else:
             sigma = math.sqrt(max(phi * mu_blended, 0.01))
-        prob_over_val  = p_over(mu_blended, line, sigma)
-        prob_under_val = p_under(mu_blended, line, sigma)
-        mu             = mu_blended
+        # Use pure q50 (median_blended) for p_over — better calibrated than
+        # shrunk mu_blended. mu_blended retained for logging and sigma only.
+        prob_over_val  = p_over(median_blended, line, sigma)
+        prob_under_val = p_under(median_blended, line, sigma)
+        mu             = mu_blended    # conservative shrunk estimate — logged only
         median_pred    = median_blended
     else:
         # Legacy GBC — no shrinkage path
