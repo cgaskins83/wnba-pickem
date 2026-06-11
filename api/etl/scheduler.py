@@ -377,6 +377,12 @@ def start_scheduler() -> BackgroundScheduler:
     scheduler.add_job(nightly_reconcile, CronTrigger(hour=2,  minute=30), id="nightly_reconcile", replace_existing=True)
     scheduler.add_job(nightly_report_card, CronTrigger(hour=3, minute=0), id="report_card",       replace_existing=True)
 
+    # Market odds — fetch twice daily, divergence report 15min after afternoon fetch
+    from etl.market_odds import run_market_fetch, divergence_summary_discord_today
+    scheduler.add_job(run_market_fetch,                   CronTrigger(hour=9,  minute=30), id="market_fetch_am",  replace_existing=True)
+    scheduler.add_job(run_market_fetch,                   CronTrigger(hour=14, minute=30), id="market_fetch_pm",  replace_existing=True)
+    scheduler.add_job(divergence_summary_discord_today,   CronTrigger(hour=14, minute=45), id="divergence_report", replace_existing=True)
+
     # PrizePicks — fetch lines + update slate 4x per day ET
     for hour, label, job_id in [
         (9,  "9am",  "pp_0900"),

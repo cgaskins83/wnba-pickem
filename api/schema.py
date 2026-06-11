@@ -448,6 +448,23 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         "ALTER TABLE prizepicks_edges ADD COLUMN odds_type TEXT",
         "ALTER TABLE underdog_edges   ADD COLUMN odds_type TEXT",
         "ALTER TABLE pick_results     ADD COLUMN odds_type TEXT",
+        # Phase 2: market odds from The Odds API
+        """
+        CREATE TABLE IF NOT EXISTS market_lines (
+            id            INTEGER PRIMARY KEY,
+            event_id      TEXT NOT NULL,
+            commence_time TEXT,
+            player_name   TEXT NOT NULL,
+            player_id     INTEGER,
+            stat_type     TEXT NOT NULL,
+            book          TEXT NOT NULL,
+            line_score    REAL NOT NULL,
+            over_price    INTEGER,
+            under_price   INTEGER,
+            fetched_at    TEXT DEFAULT (datetime('now'))
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_market_lines_lookup ON market_lines(player_name, stat_type, fetched_at)",
     ]
     with get_conn() as conn:
         for stmt in _migrations:
