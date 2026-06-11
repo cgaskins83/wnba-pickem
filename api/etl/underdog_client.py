@@ -340,8 +340,8 @@ def compute_edges(stored_lines: list):
             conn.execute("""
                 INSERT OR REPLACE INTO underdog_edges
                   (underdog_line_id, player_id, game_id, stat_type, line_score,
-                   model_prob, implied_prob, edge_pct, tier, model_direction, game_time)
-                VALUES (?, ?, ?, ?, ?, ?, 0.5, ?, ?, ?, ?)
+                   model_prob, implied_prob, edge_pct, tier, model_direction, game_time, odds_type)
+                VALUES (?, ?, ?, ?, ?, ?, 0.5, ?, ?, ?, ?, 'unknown')
             """, (
                 item["line_id"], item["player_id"], game_id,
                 item["stat_type"], item["line"],

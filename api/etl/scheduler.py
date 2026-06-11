@@ -172,62 +172,94 @@ def nightly_report_card():
     yesterday = (date.today() - timedelta(days=1)).isoformat()
 
     with get_conn() as conn:
-        # Last night, trusted tiers
+        # Last night — per stat, per odds_type, trusted tiers only
         daily = conn.execute("""
             SELECT stat_type,
-                   SUM(result='HIT')  AS hits,
-                   SUM(result='MISS') AS misses,
+                   COALESCE(odds_type, 'unknown')                       AS odds_type,
+                   SUM(result='HIT')                                    AS hits,
+                   SUM(result='MISS')                                   AS misses,
                    ROUND(AVG(model_direction='OVER')*100, 0)            AS pred_over_pct,
                    ROUND(AVG(actual_stat > line_score)*100, 0)          AS actual_over_pct
             FROM pick_results
-            WHERE source='live' AND date(settled_at) = ?
+            WHERE source='live' AND date(settled_at) >= ?
               AND (tier IS NULL OR tier != 'WATCH')
-            GROUP BY stat_type ORDER BY stat_type
+            GROUP BY stat_type, odds_type
+            ORDER BY odds_type, stat_type
         """, (yesterday,)).fetchall()
 
-        # Last night, WATCH tier (Normal-approx error measurement)
+        # Last night, WATCH tier
         watch = conn.execute("""
             SELECT SUM(result='HIT') AS hits, SUM(result='MISS') AS misses,
                    ROUND(AVG(model_prob)*100, 0) AS claimed_prob
             FROM pick_results
-            WHERE source='live' AND date(settled_at) = ? AND tier = 'WATCH'
+            WHERE source='live' AND date(settled_at) >= ? AND tier = 'WATCH'
         """, (yesterday,)).fetchone()
 
-        # Running totals since freeze, trusted tiers
-        total = conn.execute("""
+        # Running totals since freeze — standard only (clean evidence)
+        total_std = conn.execute("""
             SELECT SUM(result='HIT') AS hits, SUM(result='MISS') AS misses
             FROM pick_results
             WHERE source='live' AND date(settled_at) >= ?
               AND (tier IS NULL OR tier != 'WATCH')
+              AND COALESCE(odds_type, 'unknown') = 'standard'
         """, (FREEZE_DATE,)).fetchone()
 
-    if not daily and not (total and total["hits"]):
+        # Running totals since freeze — goblin/demon (calibration reference)
+        total_promo = conn.execute("""
+            SELECT SUM(result='HIT') AS hits, SUM(result='MISS') AS misses
+            FROM pick_results
+            WHERE source='live' AND date(settled_at) >= ?
+              AND COALESCE(odds_type, 'unknown') IN ('goblin', 'demon')
+        """, (FREEZE_DATE,)).fetchone()
+
+    if not daily and not (total_std and total_std["hits"]):
         _discord_notify(f"📊 Report Card {yesterday}: no settled picks.")
         return
 
     lines = [f"📊 WNBA Report Card — {yesterday}"]
-    for r in daily:
-        n = (r["hits"] or 0) + (r["misses"] or 0)
-        if n == 0:
-            continue
-        wp = 100 * (r["hits"] or 0) / n
-        lines.append(
-            f"{r['stat_type']}: {r['hits']}-{r['misses']} ({wp:.0f}%) | "
-            f"pred OVER {r['pred_over_pct'] or 0:.0f}% vs actual {r['actual_over_pct'] or 0:.0f}%"
-        )
+
+    # Group daily rows by odds_type for display
+    from itertools import groupby
+    sorted_daily = sorted(daily, key=lambda r: (r["odds_type"] or "unknown", r["stat_type"]))
+    for ot, group_rows in groupby(sorted_daily, key=lambda r: r["odds_type"] or "unknown"):
+        section_lines = []
+        for r in group_rows:
+            n = (r["hits"] or 0) + (r["misses"] or 0)
+            if n == 0:
+                continue
+            wp = 100 * (r["hits"] or 0) / n
+            section_lines.append(
+                f"  {r['stat_type']}: {r['hits']}-{r['misses']} ({wp:.0f}%) | "
+                f"pred OVER {r['pred_over_pct'] or 0:.0f}% vs actual {r['actual_over_pct'] or 0:.0f}%"
+            )
+        if section_lines:
+            label = {"standard": "STANDARD", "goblin": "GOBLIN", "demon": "DEMON"}.get(ot, "UNKNOWN")
+            lines.append(f"── {label} ──")
+            lines.extend(section_lines)
+
     if watch and ((watch["hits"] or 0) + (watch["misses"] or 0)) > 0:
         wn = (watch["hits"] or 0) + (watch["misses"] or 0)
         lines.append(
             f"WATCH: {watch['hits']}-{watch['misses']} "
-            f"({100*(watch['hits'] or 0)/wn:.0f}%) — claimed avg prob {watch['claimed_prob']:.0f}%"
+            f"({100*(watch['hits'] or 0)/wn:.0f}%) — claimed avg prob {watch['claimed_prob'] or 0:.0f}%"
         )
-    tn = (total["hits"] or 0) + (total["misses"] or 0)
-    if tn:
-        twp = 100 * (total["hits"] or 0) / tn
-        flag = "✅" if twp >= BREAKEVEN else "❌"
-        lines.append("─────────────")
-        lines.append(f"Since freeze ({FREEZE_DATE}): {total['hits']}-{total['misses']} "
-                     f"({twp:.1f}%) vs breakeven {BREAKEVEN}% {flag}")
+
+    lines.append("─────────────")
+    sn = (total_std["hits"] or 0) + (total_std["misses"] or 0)
+    if sn:
+        swp = 100 * (total_std["hits"] or 0) / sn
+        flag = "✅" if swp >= BREAKEVEN else "❌"
+        lines.append(f"Since freeze — STANDARD: {total_std['hits']}-{total_std['misses']} "
+                     f"({swp:.1f}%) vs breakeven {BREAKEVEN}% {flag}")
+    else:
+        lines.append(f"Since freeze — STANDARD: no settled picks yet")
+
+    pn = (total_promo["hits"] or 0) + (total_promo["misses"] or 0)
+    if pn:
+        pwp = 100 * (total_promo["hits"] or 0) / pn
+        lines.append(f"Since freeze — GOBLIN/DEMON: {total_promo['hits']}-{total_promo['misses']} "
+                     f"({pwp:.1f}%) — PrizePicks discount reference")
+
     _discord_notify("\n".join(lines))
 
 

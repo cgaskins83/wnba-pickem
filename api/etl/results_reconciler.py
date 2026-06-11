@@ -63,12 +63,13 @@ def _settle_edges(conn, edges, source: str) -> int:
         conn.execute("""
             INSERT OR IGNORE INTO pick_results
               (edge_id, player_id, game_id, stat_type, line_score, actual_stat,
-               model_direction, result, edge_pct, tier, clv_delta, source)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               model_direction, result, edge_pct, tier, clv_delta, source, odds_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             edge["id"], edge["player_id"], edge["game_id"], edge["stat_type"],
             line, actual, direction, result,
             edge["edge_pct"], edge["tier"], clv_delta, source,
+            edge["odds_type"],
         ))
         settled += 1
 
@@ -213,11 +214,11 @@ def reconcile_date(target_date: date = None) -> int:
         # PrizePicks edges
         cur.execute("""
             SELECT pe.id, pe.player_id, pe.stat_type, pe.line_score,
-                   pe.model_direction, pe.edge_pct, pe.tier,
-                   pe.game_id
+                   pe.model_direction, pe.edge_pct, pe.tier, pe.game_id,
+                   COALESCE(pe.odds_type, 'unknown') AS odds_type
             FROM prizepicks_edges pe
             JOIN games g ON g.id = pe.game_id
-            WHERE date(pe.game_time) = ?
+            WHERE date(datetime(pe.game_time, '-7 hours')) = ?
               AND pe.id NOT IN (SELECT edge_id FROM pick_results WHERE edge_id IS NOT NULL)
               AND g.status = 'final'
         """, (target_date.isoformat(),))
@@ -226,11 +227,11 @@ def reconcile_date(target_date: date = None) -> int:
         # Underdog edges
         cur.execute("""
             SELECT ue.id, ue.player_id, ue.stat_type, ue.line_score,
-                   ue.model_direction, ue.edge_pct, ue.tier,
-                   ue.game_id
+                   ue.model_direction, ue.edge_pct, ue.tier, ue.game_id,
+                   'unknown' AS odds_type
             FROM underdog_edges ue
             JOIN games g ON g.id = ue.game_id
-            WHERE date(ue.game_time) = ?
+            WHERE date(datetime(ue.game_time, '-7 hours')) = ?
               AND ue.id NOT IN (SELECT edge_id FROM pick_results WHERE edge_id IS NOT NULL)
               AND g.status = 'final'
         """, (target_date.isoformat(),))

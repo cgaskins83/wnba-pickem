@@ -443,6 +443,11 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
         "CREATE INDEX IF NOT EXISTS idx_slate_picks_slate  ON slate_picks(slate_id)",
         "CREATE INDEX IF NOT EXISTS idx_slate_picks_player ON slate_picks(player_id, stat_type)",
         "CREATE INDEX IF NOT EXISTS idx_slate_picks_game   ON slate_picks(game_id)",
+        # odds_type provenance: standard / goblin / demon / unknown
+        # Backfill handled in sequence below — add columns first, populate after.
+        "ALTER TABLE prizepicks_edges ADD COLUMN odds_type TEXT",
+        "ALTER TABLE underdog_edges   ADD COLUMN odds_type TEXT",
+        "ALTER TABLE pick_results     ADD COLUMN odds_type TEXT",
     ]
     with get_conn() as conn:
         for stmt in _migrations:
@@ -450,6 +455,43 @@ CREATE TABLE IF NOT EXISTS ingestion_progress (
                 conn.execute(stmt)
             except Exception:
                 pass  # column already exists — safe to ignore
+
+    # ── Backfill odds_type provenance ────────────────────────────────
+    # Step 1: prizepicks_edges ← prizepicks_lines via direct FK (unambiguous).
+    # Rows where the FK is broken or prizepicks_line_id is NULL → 'unknown'.
+    # Guard: WHERE NULL so this is a no-op on subsequent deploys.
+    with get_conn() as conn:
+        conn.execute("""
+            UPDATE prizepicks_edges
+            SET odds_type = COALESCE(
+                (SELECT pl.odds_type FROM prizepicks_lines pl
+                 WHERE pl.id = prizepicks_edges.prizepicks_line_id),
+                'unknown'
+            )
+            WHERE odds_type IS NULL
+        """)
+
+    # Step 2: underdog_edges — scorcher/line-type field not captured by client;
+    # label all as 'unknown' rather than assume 'standard'. TODO: parse
+    # Underdog's equivalent of goblin (Scorcher) when/if needed, or remove
+    # underdog_client.py + underdog_edges/underdog_lines entirely (dead path).
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE underdog_edges SET odds_type = 'unknown' WHERE odds_type IS NULL"
+        )
+
+    # Step 3: pick_results ← prizepicks_edges.odds_type (now populated above).
+    # Underdog and broken-chain rows fall through to 'unknown'.
+    with get_conn() as conn:
+        conn.execute("""
+            UPDATE pick_results
+            SET odds_type = COALESCE(
+                (SELECT pe.odds_type FROM prizepicks_edges pe
+                 WHERE pe.id = pick_results.edge_id),
+                'unknown'
+            )
+            WHERE odds_type IS NULL
+        """)
 
     # ── Data fix: deduplicate pick_results from pre-dedup-fix era ───
     # Before the prizepicks_lines dedup fix, each daily fetch appended
