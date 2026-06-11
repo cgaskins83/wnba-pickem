@@ -156,6 +156,81 @@ def check_data_staleness():
         _write_staleness_status("ok", age_hours)
 
 
+FREEZE_DATE = "2026-06-10"   # model freeze — running totals start here
+BREAKEVEN   = 54.2           # 2-pick power play per-leg breakeven %
+
+
+def nightly_report_card():
+    """
+    Posts a per-stat scorecard to Discord after the 2:30am reconcile.
+    Live picks only (no backtest), split by trusted tiers vs WATCH,
+    plus running totals since the model freeze.
+    """
+    from db import get_conn
+    from datetime import date, timedelta
+
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+
+    with get_conn() as conn:
+        # Last night, trusted tiers
+        daily = conn.execute("""
+            SELECT stat_type,
+                   SUM(result='HIT')  AS hits,
+                   SUM(result='MISS') AS misses,
+                   ROUND(AVG(model_direction='OVER')*100, 0)            AS pred_over_pct,
+                   ROUND(AVG(actual_stat > line_score)*100, 0)          AS actual_over_pct
+            FROM pick_results
+            WHERE source='live' AND date(settled_at) = ?
+              AND (tier IS NULL OR tier != 'WATCH')
+            GROUP BY stat_type ORDER BY stat_type
+        """, (yesterday,)).fetchall()
+
+        # Last night, WATCH tier (Normal-approx error measurement)
+        watch = conn.execute("""
+            SELECT SUM(result='HIT') AS hits, SUM(result='MISS') AS misses,
+                   ROUND(AVG(model_prob)*100, 0) AS claimed_prob
+            FROM pick_results
+            WHERE source='live' AND date(settled_at) = ? AND tier = 'WATCH'
+        """, (yesterday,)).fetchone()
+
+        # Running totals since freeze, trusted tiers
+        total = conn.execute("""
+            SELECT SUM(result='HIT') AS hits, SUM(result='MISS') AS misses
+            FROM pick_results
+            WHERE source='live' AND date(settled_at) >= ?
+              AND (tier IS NULL OR tier != 'WATCH')
+        """, (FREEZE_DATE,)).fetchone()
+
+    if not daily and not (total and total["hits"]):
+        _discord_notify(f"📊 Report Card {yesterday}: no settled picks.")
+        return
+
+    lines = [f"📊 WNBA Report Card — {yesterday}"]
+    for r in daily:
+        n = (r["hits"] or 0) + (r["misses"] or 0)
+        if n == 0:
+            continue
+        wp = 100 * (r["hits"] or 0) / n
+        lines.append(
+            f"{r['stat_type']}: {r['hits']}-{r['misses']} ({wp:.0f}%) | "
+            f"pred OVER {r['pred_over_pct'] or 0:.0f}% vs actual {r['actual_over_pct'] or 0:.0f}%"
+        )
+    if watch and ((watch["hits"] or 0) + (watch["misses"] or 0)) > 0:
+        wn = (watch["hits"] or 0) + (watch["misses"] or 0)
+        lines.append(
+            f"WATCH: {watch['hits']}-{watch['misses']} "
+            f"({100*(watch['hits'] or 0)/wn:.0f}%) — claimed avg prob {watch['claimed_prob']:.0f}%"
+        )
+    tn = (total["hits"] or 0) + (total["misses"] or 0)
+    if tn:
+        twp = 100 * (total["hits"] or 0) / tn
+        flag = "✅" if twp >= BREAKEVEN else "❌"
+        lines.append("─────────────")
+        lines.append(f"Since freeze ({FREEZE_DATE}): {total['hits']}-{total['misses']} "
+                     f"({twp:.1f}%) vs breakeven {BREAKEVEN}% {flag}")
+    _discord_notify("\n".join(lines))
+
+
 def weekly_backup():
     """SQLite backup — copy the DB file to /data/backups/."""
     from db import DB_PATH
@@ -268,6 +343,7 @@ def start_scheduler() -> BackgroundScheduler:
     # Nightly maintenance
     scheduler.add_job(nightly_etl,       CronTrigger(hour=2,  minute=0),  id="nightly_etl",       replace_existing=True)
     scheduler.add_job(nightly_reconcile, CronTrigger(hour=2,  minute=30), id="nightly_reconcile", replace_existing=True)
+    scheduler.add_job(nightly_report_card, CronTrigger(hour=3, minute=0), id="report_card",       replace_existing=True)
 
     # PrizePicks — fetch lines + update slate 4x per day ET
     for hour, label, job_id in [
