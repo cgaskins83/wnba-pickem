@@ -173,12 +173,21 @@ def store_event_odds(data: dict) -> int:
 
 
 def run_market_fetch():
-    """Entry point: fetch odds for all upcoming WNBA events, store raw lines."""
+    """Entry point: fetch odds for all upcoming WNBA events within 36h, store raw lines."""
+    from datetime import datetime, timedelta, timezone
     try:
         events = fetch_events()
     except Exception as e:
         logger.error(f"OddsAPI events fetch failed: {e}")
         return
+    cutoff = datetime.now(timezone.utc) + timedelta(hours=36)
+    events = [
+        e for e in events
+        if datetime.fromisoformat(
+            e["commence_time"].replace("Z", "+00:00")
+        ) < cutoff
+    ]
+    logger.info(f"Fetching odds for {len(events)} events within 36h window")
     total = 0
     for ev in events:
         try:
