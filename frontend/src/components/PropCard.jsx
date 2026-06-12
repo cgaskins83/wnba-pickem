@@ -83,6 +83,52 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
           </div>
         </div>
 
+        {/* Market consensus row */}
+        {pred.mkt_line != null && (
+          <div className={clsx(
+            'flex items-center gap-2 mt-2 pt-2 border-t border-surface-700 text-xs flex-wrap',
+            pred.mkt_edge > 0 ? 'text-lime-400' : 'text-gray-400'
+          )}>
+            <span className="font-semibold text-gray-300">MKT</span>
+            {pred.mkt_line_gap !== 0 ? (
+              // Line gap case — the gap itself is the signal
+              <>
+                <span>
+                  PP <span className="font-mono text-white">{pred.line_score}</span>
+                  {' vs mkt '}
+                  <span className="font-mono text-white">{pred.mkt_line}</span>
+                </span>
+                <span className={clsx(
+                  'font-mono font-bold',
+                  Math.abs(pred.mkt_line_gap) >= 0.5 ? 'text-amber-400' : 'text-gray-400'
+                )}>
+                  {pred.mkt_line_gap > 0 ? '+' : ''}{pred.mkt_line_gap} line gap
+                </span>
+                <span className="text-gray-500">
+                  ({pred.mkt_side} {(pred.mkt_prob * 100).toFixed(0)}% · {pred.mkt_books}bk)
+                </span>
+              </>
+            ) : (
+              // Same line — market prob is the signal
+              <>
+                <span className="font-mono text-white">{pred.mkt_line}</span>
+                <span className={clsx(
+                  'font-semibold',
+                  pred.mkt_edge > 0 ? 'text-lime-400' : 'text-gray-400'
+                )}>
+                  {pred.mkt_side} {(pred.mkt_prob * 100).toFixed(0)}%
+                </span>
+                <span className="text-gray-500">{pred.mkt_books}bk</span>
+                <span className={clsx(
+                  pred.model_direction === pred.mkt_side ? 'text-lime-500' : 'text-orange-400'
+                )}>
+                  {pred.model_direction === pred.mkt_side ? '✓model' : '✗model'}
+                </span>
+              </>
+            )}
+          </div>
+        )}
+
         {/* Bottom bar: EV + Kelly + Play button */}
         <div className="flex items-center gap-3 mt-3 pt-3 border-t border-surface-600 text-xs text-gray-400">
           <span>

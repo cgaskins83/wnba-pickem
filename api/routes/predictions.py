@@ -1,7 +1,10 @@
+import logging
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
 from pydantic import BaseModel
 from db import get_conn
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -88,7 +91,30 @@ def list_predictions(
         """, params)
         rows = cur.fetchall()
 
-    return [dict(r) for r in rows]
+    # Attach market consensus where available (reuses devig logic from market_odds).
+    # Gracefully degrades to predictions-only if market_lines is empty or unpopulated.
+    try:
+        from etl.market_odds import market_consensus
+        result = []
+        with get_conn() as conn2:
+            for row in rows:
+                d = dict(row)
+                mc = market_consensus(d["player_name"], d["stat_type"], conn2)
+                if mc:
+                    p_over    = mc["p_over"]
+                    best_side = "OVER" if p_over >= 0.5 else "UNDER"
+                    best_prob = max(p_over, 1 - p_over)
+                    d["mkt_line"]     = mc["line"]
+                    d["mkt_side"]     = best_side
+                    d["mkt_prob"]     = round(best_prob, 3)
+                    d["mkt_edge"]     = round(best_prob - 0.542, 3)
+                    d["mkt_books"]    = mc["books"]
+                    d["mkt_line_gap"] = round(d["line_score"] - mc["line"], 1)
+                result.append(d)
+        return result
+    except Exception as e:
+        logger.warning(f"Market consensus attach failed: {e}")
+        return [dict(r) for r in rows]
 
 
 @router.post("/predictions/predict")
