@@ -114,17 +114,21 @@ def parse_and_store_projections(data: dict) -> list:
     if not data:
         return []
 
-    # Wipe stale lines for upcoming games before inserting the fresh fetch.
+    # Wipe lines/edges for FUTURE games only before rebuilding from fresh fetch.
+    # Strictly future (> now) so started-but-unsettled games keep their edges
+    # until the 2:30am reconciler settles them. The old '-3 hours' lookback was
+    # deleting evidence for early games on every evening fetch — pre-tip games
+    # are still caught here since they're strictly in the future.
     # Delete edges before lines — prizepicks_edges.prizepicks_line_id FK blocks
     # the lines delete when foreign_keys=ON (enforced by get_conn).
     with get_conn() as conn:
         conn.execute("""
             DELETE FROM prizepicks_edges
-            WHERE game_time >= datetime('now', '-3 hours')
+            WHERE game_time > datetime('now')
         """)
         conn.execute("""
             DELETE FROM prizepicks_lines
-            WHERE game_time >= datetime('now', '-3 hours')
+            WHERE game_time > datetime('now')
         """)
 
     included = {f"{i['type']}:{i['id']}": i for i in data.get("included", [])}
