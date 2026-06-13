@@ -8,11 +8,12 @@ import { BoardFilterBar } from '../components/FilterBar'
 import { fmtTime } from '../utils/format'
 
 const SORT_OPTIONS = [
-  { key: 'tier',  label: 'Tier' },
-  { key: 'prob',  label: 'Prob' },
-  { key: 'edge',  label: 'Edge' },
-  { key: 'ev',    label: 'EV' },
-  { key: 'time',  label: 'Game Time' },
+  { key: 'mkt_edge', label: 'Market' },
+  { key: 'tier',     label: 'Tier' },
+  { key: 'prob',     label: 'Prob' },
+  { key: 'edge',     label: 'Model' },
+  { key: 'ev',       label: 'EV' },
+  { key: 'time',     label: 'Game Time' },
 ]
 
 function sortPreds(preds, sortBy, sortDir) {
@@ -26,6 +27,12 @@ function sortPreds(preds, sortBy, sortDir) {
       av = parseFloat(a.model_prob ?? 0); bv = parseFloat(b.model_prob ?? 0)
     } else if (sortBy === 'edge') {
       av = parseFloat(a.edge_pct ?? 0); bv = parseFloat(b.edge_pct ?? 0)
+    } else if (sortBy === 'mkt_edge') {
+      const eff = r => (r.mkt_line_gap !== 0 && r.mkt_edge_at_pp != null)
+        ? r.mkt_edge_at_pp
+        : (r.mkt_edge ?? null)
+      av = eff(a) ?? -Infinity
+      bv = eff(b) ?? -Infinity
     } else if (sortBy === 'ev') {
       av = parseFloat(a.ev_per_unit ?? 0); bv = parseFloat(b.ev_per_unit ?? 0)
     } else if (sortBy === 'time') {
@@ -49,12 +56,13 @@ function dateOffsetStr(offset) {
 export default function BoardPage() {
   const [filters, setFilters] = useState({})
   const [selectedGameId, setSelectedGameId] = useState(null)
-  const [sortBy, setSortBy] = useState('tier')
-  const [sortDir, setSortDir] = useState('asc')
+  const [sortBy, setSortBy] = useState('mkt_edge')
+  const [sortDir, setSortDir] = useState('desc')
   const queryClient = useQueryClient()
 
   function handleSort(key) {
-    if (sortBy === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    if (key === 'mkt_edge') { setSortBy('mkt_edge'); setSortDir('desc') }
+    else if (sortBy === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
     else { setSortBy(key); setSortDir(key === 'tier' || key === 'time' ? 'asc' : 'desc') }
   }
 
