@@ -87,7 +87,9 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
         {pred.mkt_line != null && (
           <div className={clsx(
             'flex items-center gap-2 mt-2 pt-2 border-t border-surface-700 text-xs flex-wrap',
-            pred.mkt_edge > 0 ? 'text-lime-400' : 'text-gray-400'
+            ((pred.mkt_line_gap !== 0 && pred.mkt_edge_at_pp != null)
+              ? pred.mkt_edge_at_pp
+              : pred.mkt_edge) > 0 ? 'text-lime-400' : 'text-gray-400'
           )}>
             <span className="font-semibold text-gray-300">MKT</span>
             {pred.mkt_line_gap !== 0 ? (
@@ -105,7 +107,9 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
                   {pred.mkt_line_gap > 0 ? '+' : ''}{pred.mkt_line_gap} line gap
                 </span>
                 <span className="text-gray-500">
-                  ({pred.mkt_side} {(pred.mkt_prob * 100).toFixed(0)}% · {pred.mkt_books}bk)
+                  ({pred.mkt_prob_at_pp != null ? pred.mkt_side_at_pp : pred.mkt_side}{' '}
+                  {((pred.mkt_prob_at_pp ?? pred.mkt_prob) * 100).toFixed(0)}%
+                  {pred.mkt_prob_at_pp != null ? ' @PP' : ''} · {pred.mkt_books}bk)
                 </span>
               </>
             ) : (

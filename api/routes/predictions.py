@@ -47,7 +47,7 @@ def list_predictions(
         cur.execute(f"""
             SELECT pred.id, pred.player_id, pred.stat_type, pred.line_score,
                    pred.model_prob, pred.edge_pct, pred.confidence_tier,
-                   pred.model_direction,
+                   pred.model_direction, pred.sigma,
                    pred.kelly_full, pred.kelly_half, pred.kelly_quarter,
                    pred.ev_per_unit, pred.model_version, pred.created_at,
                    p.name AS player_name, p.position,
@@ -110,6 +110,16 @@ def list_predictions(
                     d["mkt_edge"]     = round(best_prob - 0.542, 3)
                     d["mkt_books"]    = mc["books"]
                     d["mkt_line_gap"] = round(d["line_score"] - mc["line"], 1)
+                    # Translate market prob to PP line when lines differ
+                    sigma = d.get("sigma")
+                    if sigma and sigma > 0 and d["mkt_line_gap"] != 0:
+                        from scipy.stats import norm
+                        p_clamped = min(max(mc["p_over"], 0.001), 0.999)
+                        mu = mc["line"] + sigma * norm.ppf(p_clamped)
+                        p_over_pp = float(norm.sf(d["line_score"], loc=mu, scale=sigma))
+                        d["mkt_side_at_pp"]  = "OVER" if p_over_pp >= 0.5 else "UNDER"
+                        d["mkt_prob_at_pp"]  = round(max(p_over_pp, 1 - p_over_pp), 3)
+                        d["mkt_edge_at_pp"]  = round(max(p_over_pp, 1 - p_over_pp) - 0.542, 3)
                 result.append(d)
         return result
     except Exception as e:
