@@ -19,16 +19,19 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
   const stake = bankroll * parseFloat(kellyKey || 0)
 
   const tierClass = tierColor(pred.confidence_tier)
+  const mktSide = pred.mkt_side_at_pp ?? pred.mkt_side ?? null
+  const hasConflict = mktSide != null && pred.model_direction !== mktSide
 
   return (
     <>
       <div
         className={clsx(
           'card cursor-pointer transition-all',
-          pred.confidence_tier === 'A' && 'border-amber-400/50 shadow-[0_0_16px_rgba(251,191,36,0.18)] hover:shadow-[0_0_24px_rgba(251,191,36,0.32)] hover:border-amber-400/70',
-          pred.confidence_tier === 'B' && 'border-cyan-500/35 hover:border-cyan-400/55',
-          pred.confidence_tier === 'C' && 'border-violet-500/30 hover:border-violet-400/50',
-          !pred.confidence_tier && 'hover:border-brand-500/40',
+          hasConflict && 'border-red-500/30 hover:border-red-500/50',
+          !hasConflict && pred.confidence_tier === 'A' && 'border-amber-400/50 shadow-[0_0_16px_rgba(251,191,36,0.18)] hover:shadow-[0_0_24px_rgba(251,191,36,0.32)] hover:border-amber-400/70',
+          !hasConflict && pred.confidence_tier === 'B' && 'border-cyan-500/35 hover:border-cyan-400/55',
+          !hasConflict && pred.confidence_tier === 'C' && 'border-violet-500/30 hover:border-violet-400/50',
+          !hasConflict && !pred.confidence_tier && 'hover:border-brand-500/40',
         )}
         onClick={() => setShowDrawer(true)}
       >
@@ -65,9 +68,17 @@ export default function PropCard({ pred, bankroll = 1000, kellyFrac = 0.25 }) {
 
           {/* Right: tier badge + metrics */}
           <div className="flex flex-col items-end gap-1.5 shrink-0">
-            <span className={clsx('text-xs font-semibold px-2 py-0.5 rounded-full border', tierClass)}>
+            {hasConflict && (
+              <span className="text-xs font-bold px-2 py-0.5 rounded-full border border-red-500/60 bg-red-500/10 text-red-400">
+                ⚠ FADE
+              </span>
+            )}
+            <span className={clsx(
+              'text-xs font-semibold px-2 py-0.5 rounded-full border',
+              hasConflict ? 'border-gray-600 text-gray-500 bg-transparent' : tierClass
+            )}>
               <InfoTooltip text="A = best picks (edge ≥9%), B = good (5–9%), C = decent (3–5%)">
-                {pred.confidence_tier === 'A' ? 'PLAY' : pred.confidence_tier === 'B' ? 'Monitor' : 'Skip'}
+                {hasConflict ? 'CAUTION' : pred.confidence_tier === 'A' ? 'PLAY' : pred.confidence_tier === 'B' ? 'Monitor' : 'Skip'}
               </InfoTooltip>
             </span>
             <span className={clsx('font-mono text-sm font-bold', edgeColor(Math.abs(edgePct)))}>
