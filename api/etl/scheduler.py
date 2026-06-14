@@ -254,6 +254,16 @@ def nightly_report_card():
     else:
         lines.append(f"Since freeze — STANDARD: no settled picks yet")
 
+    # Freeze progress — counts down to each judgment milestone
+    freeze_dt   = date.fromisoformat(FREEZE_DATE)
+    days_frozen = (date.today() - freeze_dt).days
+    CHECKPOINTS = [(50, "first directional read"), (150, "calibration check"), (300, "decision gate")]
+    next_cp     = next(((n, label) for n, label in CHECKPOINTS if sn < n), None)
+    if next_cp:
+        lines.append(f"🧊 Freeze: day {days_frozen} · {sn}/{next_cp[0]} clean picks · next: {next_cp[1]} ({next_cp[0]-sn} to go)")
+    else:
+        lines.append(f"🧊 Freeze: day {days_frozen} · {sn} picks · all checkpoints cleared — model is judgeable now")
+
     pn = (total_promo["hits"] or 0) + (total_promo["misses"] or 0)
     if pn:
         pwp = 100 * (total_promo["hits"] or 0) / pn

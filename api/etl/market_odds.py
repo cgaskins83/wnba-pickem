@@ -326,20 +326,46 @@ def divergence_report(target_date_pt: str) -> list[dict]:
 
 def divergence_summary_discord(target_date_pt: str):
     rows = divergence_report(target_date_pt)
+    header = f"📐 Market Divergence — {target_date_pt}"
+
     if not rows:
-        _discord_notify(f"📐 Divergence {target_date_pt}: no market-matched standard lines.")
+        _discord_notify(f"{header}\n\n⚪ No market-matched lines today.")
         return
-    lines = [f"📐 Market Divergence — {target_date_pt}"]
-    for r in rows[:10]:
-        flag  = "🟢" if r["edge_vs_breakeven"] > 0 else "⚪"
-        agree = "✓model" if r["agree"] else "✗model"
-        gap   = f" | line gap {r['line_gap']:+}" if r["line_gap"] else ""
+
+    playable = [r for r in rows if r["edge_vs_breakeven"] >= 0]
+    lean     = [r for r in rows if -0.02 <= r["edge_vs_breakeven"] < 0]
+    noise    = len(rows) - len(playable) - len(lean)
+
+    def _fmt_row(r, show_marker=False):
+        prob_pct = f"{max(r['mkt_p_over'], 1 - r['mkt_p_over']) * 100:.0f}%"
+        books    = f"({r['books']}bk)"
+        # positive gap = PP above market = UNDER has value; negative = PP below = OVER has value
+        if r["line_gap"] != 0:
+            direction = "UNDER" if r["line_gap"] > 0 else "OVER"
+            gap_note  = f"  ·  PP {r['pp_line']} vs mkt {r['mkt_line']} ({direction} value)"
+        else:
+            gap_note = ""
+        marker = ("🟢🟢" if r["agree"] else "🟢⚠️") if show_marker else " "
+        return f"  {marker} {r['player']} {r['stat']} — market {r['market_side']} {prob_pct} {books}{gap_note}"
+
+    lines = [header]
+
+    if not playable:
         lines.append(
-            f"{flag} {r['player']} {r['stat']} PP {r['pp_line']} vs mkt {r['mkt_line']}"
-            f"{gap} | mkt {r['market_side']} "
-            f"{max(r['mkt_p_over'], 1 - r['mkt_p_over'])*100:.0f}%"
-            f" ({r['books']}bk) {agree}"
+            f"\n⚪ No edges today. {len(rows)} lines checked, all near coin-flip.\n"
+            f"   PrizePicks is in line with the market — correct play is to pass."
         )
+    else:
+        lines.append(f"\n🟢 PLAYABLE ({len(playable)}) — market clears breakeven")
+        lines.extend(_fmt_row(r, show_marker=True) for r in playable)
+
+    if lean:
+        lines.append(f"\n🟡 LEAN ({len(lean)}) — close, not quite breakeven")
+        lines.extend(_fmt_row(r) for r in lean)
+
+    if noise > 0:
+        lines.append(f"\n_{noise} more line{'s' if noise != 1 else ''} near coin-flip (not shown)._")
+
     _discord_notify("\n".join(lines))
 
 
