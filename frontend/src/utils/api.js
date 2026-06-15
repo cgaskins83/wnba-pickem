@@ -46,6 +46,9 @@ export const api = {
   syncScores:      () => req('/api/backtest/load-history', { method: 'POST' }),
   settleResults:   () => req('/api/backtest/reconcile', { method: 'POST' }),
 
+  // Line checker
+  getPlayerLineLadder: (id) => req(`/api/line-checker/player/${id}`),
+
   // Players
   getPlayers:    (params = {}) => req(`/api/players?${new URLSearchParams(params)}`),
   getPlayer:     (id) => req(`/api/players/${id}`),

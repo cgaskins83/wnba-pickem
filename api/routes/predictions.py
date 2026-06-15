@@ -127,6 +127,72 @@ def list_predictions(
         return [dict(r) for r in rows]
 
 
+@router.get("/line-checker/player/{player_id}")
+def player_line_ladder(player_id: int):
+    """Every current PrizePicks line for a player: model + market side by side."""
+    from etl.market_odds import market_consensus
+    from scipy.stats import norm as _norm
+
+    with get_conn() as conn:
+        rows = conn.execute("""
+            SELECT pl.stat_type, pl.line_score, pl.odds_type,
+                   pred.model_direction, pred.model_prob, pred.mu, pred.sigma,
+                   pred.median_pred, pred.confidence_tier, pl.player_id,
+                   p.name AS player_name
+            FROM prizepicks_lines pl
+            JOIN players p ON p.id = pl.player_id
+            LEFT JOIN predictions pred
+              ON pred.id = (
+                  SELECT p2.id FROM predictions p2
+                  WHERE p2.player_id = pl.player_id
+                    AND p2.stat_type = pl.stat_type
+                    AND ABS(p2.line_score - pl.line_score) < 0.01
+                  ORDER BY p2.id DESC LIMIT 1
+              )
+            WHERE pl.player_id = ?
+              AND pl.fetched_at = (
+                  SELECT MAX(fetched_at) FROM prizepicks_lines
+                  WHERE player_id = pl.player_id
+              )
+            GROUP BY pl.stat_type, pl.line_score, pl.odds_type
+            ORDER BY pl.stat_type, pl.line_score
+        """, (player_id,)).fetchall()
+
+        if not rows:
+            return {"player_id": player_id, "player_name": None, "lines": []}
+
+        mkt_cache = {}
+        out = []
+        for r in rows:
+            d = dict(r)
+            stat = d["stat_type"]
+            if stat not in mkt_cache:
+                mkt_cache[stat] = market_consensus(d["player_name"], stat, conn)
+            mc = mkt_cache[stat]
+
+            if mc:
+                p_over = mc["p_over"]
+                d["mkt_line"]     = mc["line"]
+                d["mkt_books"]    = mc["books"]
+                d["mkt_line_gap"] = round(d["line_score"] - mc["line"], 1)
+                sigma = d.get("sigma")
+                if sigma and sigma > 0 and d["mkt_line_gap"] != 0:
+                    p_clamped = min(max(p_over, 0.001), 0.999)
+                    mu = mc["line"] + _norm.ppf(p_clamped) * sigma
+                    p_over_pp = float(_norm.sf(d["line_score"], loc=mu, scale=sigma))
+                    d["mkt_side_at_pp"] = "OVER" if p_over_pp >= 0.5 else "UNDER"
+                    d["mkt_prob_at_pp"] = round(max(p_over_pp, 1 - p_over_pp), 3)
+                else:
+                    d["mkt_side_at_pp"] = "OVER" if p_over >= 0.5 else "UNDER"
+                    d["mkt_prob_at_pp"] = round(max(p_over, 1 - p_over), 3)
+                mkt_side = d["mkt_side_at_pp"]
+                d["hasConflict"] = (d.get("model_direction") is not None
+                                    and d["model_direction"] != mkt_side)
+            out.append(d)
+
+    return {"player_id": player_id, "player_name": rows[0]["player_name"], "lines": out}
+
+
 @router.post("/predictions/predict")
 def predict(req: PredictRequest):
     from ml.predictor import predict_single
