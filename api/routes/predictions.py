@@ -150,9 +150,9 @@ def player_line_ladder(player_id: int):
                   ORDER BY p2.id DESC LIMIT 1
               )
             WHERE pl.player_id = ?
-              AND pl.fetched_at = (
-                  SELECT MAX(fetched_at) FROM prizepicks_lines
-                  WHERE player_id = pl.player_id
+              AND pl.fetched_at >= (
+                  SELECT datetime(MAX(fetched_at), '-2 minutes')
+                  FROM prizepicks_lines WHERE player_id = pl.player_id
               )
             GROUP BY pl.stat_type, pl.line_score, pl.odds_type
             ORDER BY pl.stat_type, pl.line_score
