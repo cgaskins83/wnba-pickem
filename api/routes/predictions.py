@@ -182,10 +182,9 @@ def player_line_ladder(player_id: int):
                     p_over_pp = float(_norm.sf(d["line_score"], loc=mu, scale=sigma))
                     d["mkt_side_at_pp"] = "OVER" if p_over_pp >= 0.5 else "UNDER"
                     d["mkt_prob_at_pp"] = round(max(p_over_pp, 1 - p_over_pp), 3)
-                else:
-                    d["mkt_side_at_pp"] = "OVER" if p_over >= 0.5 else "UNDER"
-                    d["mkt_prob_at_pp"] = round(max(p_over, 1 - p_over), 3)
-                mkt_side = d["mkt_side_at_pp"]
+                # else: no sigma or no gap — leave mkt_prob_at_pp absent so
+                # the frontend shows raw market prob without the @PP suffix
+                mkt_side = d.get("mkt_side_at_pp") or ("OVER" if p_over >= 0.5 else "UNDER")
                 d["hasConflict"] = (d.get("model_direction") is not None
                                     and d["model_direction"] != mkt_side)
             out.append(d)
