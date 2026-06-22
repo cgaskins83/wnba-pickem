@@ -68,7 +68,7 @@ def _settle_edges(conn, edges, source: str) -> int:
         """, (
             edge["id"], edge["player_id"], edge["game_id"], edge["stat_type"],
             line, actual, direction, result,
-            edge["edge_pct"], edge["tier"], edge.get("model_prob"), clv_delta, source,
+            edge["edge_pct"], edge["tier"], edge["model_prob"], clv_delta, source,
             edge["odds_type"],
         ))
         settled += 1
