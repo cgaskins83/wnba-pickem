@@ -58,20 +58,19 @@ function LadderTable({ lines, playerName }) {
               <tbody>
                 {rows.map((r, i) => {
                   const hasModel  = r.model_direction != null
-                  const hasMkt    = r.mkt_side_at_pp != null
+                  const hasMkt    = (r.mkt_side_at_pp ?? r.mkt_side) != null
                   const conflict  = r.hasConflict
-                  const mktProb   = r.mkt_prob_at_pp
-                  const mktSide   = r.mkt_side_at_pp
-                  const tierStyle = conflict
-                    ? 'bg-surface-700 text-gray-500 border-surface-600'
-                    : (TIER_STYLE[r.confidence_tier] || TIER_STYLE.NONE)
-                  const tierLabel = conflict ? 'CAUTION' : (TIER_LABEL[r.confidence_tier] || r.confidence_tier || '—')
+                  const mktProb   = r.mkt_prob_at_pp ?? r.mkt_prob
+                  const mktSide   = r.mkt_side_at_pp ?? r.mkt_side
+                  const mktClass  = mktProb == null    ? 'text-gray-500'
+                    : mktProb >= 0.55    ? 'text-lime-400'
+                    : mktProb >= 0.52    ? 'text-amber-400'
+                    :                      'text-gray-400'
+                  const tierStyle = TIER_STYLE[r.confidence_tier] || TIER_STYLE.NONE
+                  const tierLabel = TIER_LABEL[r.confidence_tier] || r.confidence_tier || '—'
 
                   return (
-                    <tr key={i} className={clsx(
-                      'border-b border-surface-700/50',
-                      conflict && 'bg-red-500/5'
-                    )}>
+                    <tr key={i} className="border-b border-surface-700/50">
                       {/* Line */}
                       <td className="px-4 py-2.5 text-right font-mono font-bold text-white">
                         {r.line_score}
@@ -94,10 +93,8 @@ function LadderTable({ lines, playerName }) {
                       {/* Model column */}
                       <td className="px-4 py-2.5">
                         {hasModel ? (
-                          <span className={clsx(
-                            'text-xs font-semibold',
-                            r.model_direction === 'OVER' ? 'text-lime-400' : 'text-orange-400'
-                          )}>
+                          <span className="text-xs font-semibold text-gray-400">
+                            {conflict && <span className="text-amber-400 mr-0.5">⚠</span>}
                             {r.model_direction} {fmtProb(r.model_prob)}
                           </span>
                         ) : (
@@ -105,15 +102,12 @@ function LadderTable({ lines, playerName }) {
                         )}
                       </td>
 
-                      {/* Market column */}
+                      {/* Market column — colored by market confidence, not model opinion */}
                       <td className="px-4 py-2.5">
                         {hasMkt ? (
-                          <span className={clsx(
-                            'text-xs font-semibold',
-                            conflict ? 'text-red-400' : 'text-gray-300'
-                          )}>
-                            {conflict && '⚠ '}
-                            {mktSide} {(mktProb * 100).toFixed(0)}% @PP
+                          <span className={clsx('text-xs font-semibold', mktClass)}>
+                            {mktSide} {(mktProb * 100).toFixed(0)}%
+                            {r.mkt_prob_at_pp != null && ' @PP'}
                             {r.mkt_books && (
                               <span className="ml-1 text-gray-500 font-normal">({r.mkt_books}bk)</span>
                             )}
